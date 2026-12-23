@@ -1,5 +1,9 @@
 /* 英语小星球 · 学习内容数据
- * 12 颗主题星球：26 个英文字母（4 颗字母星球）+ 66 个小学入门高频词（8 颗主题星球）。
+ * 17 颗主题星球：
+ *   - 4 颗字母星球：26 个英文字母（字母名 + 字母音 + 例词）
+ *   - 5 颗自然拼读星球：40 个短元音 CVC 拼读词
+ *   - 8 颗主题星球：66 个小学入门高频词
+ * 每颗星球都配有一段功能句 / 小对话，可以听读，也可以分角色演一演。
  * 发音由浏览器语音合成实时朗读，不需要任何外部音频文件。
  */
 const STAGES = [
@@ -13,61 +17,236 @@ const UNITS = [
   {
     id: 'letters-ag', name: '字母星球 A–G', en: 'Letters A–G', icon: '🔤', kind: 'letters',
     color: '#4A9FF5', dark: '#1E6BB8', soft: '#EAF5FF', border: '#C6E4FF',
-    blurb: '认识 A 到 G 的大小写和例词', sticker: '🔤', stickerName: '字母启蒙徽章',
+    blurb: '认识 A 到 G 的大小写、字母名和字母音', sticker: '🔤', stickerName: '字母启蒙徽章',
+    dialogue: {
+      title: '字母小问候', scene: '晨间问候', goal: '会用 What letter is it? 问字母',
+      lines: [
+        { who: 'bobo', en: 'Good morning! What letter is it?', zh: '早上好！这是什么字母？' },
+        { who: 'kid', en: "It's A!", zh: '是 A！' },
+        { who: 'bobo', en: 'A is for apple.', zh: 'A 代表苹果。' },
+        { who: 'kid', en: 'I like apples!', zh: '我喜欢苹果！' },
+        { who: 'bobo', en: "Let's sing A, B, C!", zh: '我们一起唱 A、B、C 吧！' }
+      ]
+    },
     words: [
-      { id: 'letter-a', kind: 'letter', en: 'A', lower: 'a', zh: '字母 A', phonetic: '/eɪ/', visual: 'letter', color: '#FF6B6B', emoji: '🍎', exampleEn: 'apple', exampleZh: '苹果', sentence: 'A is for apple.', sentenceZh: 'A 代表 apple（苹果）。' },
-      { id: 'letter-b', kind: 'letter', en: 'B', lower: 'b', zh: '字母 B', phonetic: '/biː/', visual: 'letter', color: '#FF9F43', emoji: '⚽', exampleEn: 'ball', exampleZh: '球', sentence: 'B is for ball.', sentenceZh: 'B 代表 ball（球）。' },
-      { id: 'letter-c', kind: 'letter', en: 'C', lower: 'c', zh: '字母 C', phonetic: '/siː/', visual: 'letter', color: '#E0A100', emoji: '🐱', exampleEn: 'cat', exampleZh: '猫', sentence: 'C is for cat.', sentenceZh: 'C 代表 cat（猫）。' },
-      { id: 'letter-d', kind: 'letter', en: 'D', lower: 'd', zh: '字母 D', phonetic: '/diː/', visual: 'letter', color: '#27B574', emoji: '🐶', exampleEn: 'dog', exampleZh: '狗', sentence: 'D is for dog.', sentenceZh: 'D 代表 dog（狗）。' },
-      { id: 'letter-e', kind: 'letter', en: 'E', lower: 'e', zh: '字母 E', phonetic: '/iː/', visual: 'letter', color: '#1FA9BC', emoji: '🥚', exampleEn: 'egg', exampleZh: '鸡蛋', sentence: 'E is for egg.', sentenceZh: 'E 代表 egg（鸡蛋）。' },
-      { id: 'letter-f', kind: 'letter', en: 'F', lower: 'f', zh: '字母 F', phonetic: '/ef/', visual: 'letter', color: '#3B82F6', emoji: '🐟', exampleEn: 'fish', exampleZh: '鱼', sentence: 'F is for fish.', sentenceZh: 'F 代表 fish（鱼）。' },
-      { id: 'letter-g', kind: 'letter', en: 'G', lower: 'g', zh: '字母 G', phonetic: '/dʒiː/', visual: 'letter', color: '#7459F5', emoji: '🍇', exampleEn: 'grape', exampleZh: '葡萄', sentence: 'G is for grape.', sentenceZh: 'G 代表 grape（葡萄）。' }
+      { id: 'letter-a', kind: 'letter', en: 'A', lower: 'a', zh: '字母 A', phonetic: '/eɪ/', sound: '/æ/', visual: 'letter', color: '#FF6B6B', emoji: '🍎', exampleEn: 'apple', exampleZh: '苹果', sentence: 'A is for apple.', sentenceZh: 'A 代表 apple（苹果）。' },
+      { id: 'letter-b', kind: 'letter', en: 'B', lower: 'b', zh: '字母 B', phonetic: '/biː/', sound: '/b/', visual: 'letter', color: '#FF9F43', emoji: '⚽', exampleEn: 'ball', exampleZh: '球', sentence: 'B is for ball.', sentenceZh: 'B 代表 ball（球）。' },
+      { id: 'letter-c', kind: 'letter', en: 'C', lower: 'c', zh: '字母 C', phonetic: '/siː/', sound: '/k/', visual: 'letter', color: '#E0A100', emoji: '🐱', exampleEn: 'cat', exampleZh: '猫', sentence: 'C is for cat.', sentenceZh: 'C 代表 cat（猫）。' },
+      { id: 'letter-d', kind: 'letter', en: 'D', lower: 'd', zh: '字母 D', phonetic: '/diː/', sound: '/d/', visual: 'letter', color: '#27B574', emoji: '🐶', exampleEn: 'dog', exampleZh: '狗', sentence: 'D is for dog.', sentenceZh: 'D 代表 dog（狗）。' },
+      { id: 'letter-e', kind: 'letter', en: 'E', lower: 'e', zh: '字母 E', phonetic: '/iː/', sound: '/e/', visual: 'letter', color: '#1FA9BC', emoji: '🥚', exampleEn: 'egg', exampleZh: '鸡蛋', sentence: 'E is for egg.', sentenceZh: 'E 代表 egg（鸡蛋）。' },
+      { id: 'letter-f', kind: 'letter', en: 'F', lower: 'f', zh: '字母 F', phonetic: '/ef/', sound: '/f/', visual: 'letter', color: '#3B82F6', emoji: '🐟', exampleEn: 'fish', exampleZh: '鱼', sentence: 'F is for fish.', sentenceZh: 'F 代表 fish（鱼）。' },
+      { id: 'letter-g', kind: 'letter', en: 'G', lower: 'g', zh: '字母 G', phonetic: '/dʒiː/', sound: '/ɡ/', visual: 'letter', color: '#7459F5', emoji: '🍇', exampleEn: 'grape', exampleZh: '葡萄', sentence: 'G is for grape.', sentenceZh: 'G 代表 grape（葡萄）。' }
     ]
   },
   {
     id: 'letters-hn', name: '字母星球 H–N', en: 'Letters H–N', icon: '📚', kind: 'letters',
     color: '#8E6BF5', dark: '#5335B8', soft: '#F1EDFF', border: '#DAD0FF',
-    blurb: 'H 到 N，边听边认大小写', sticker: '📚', stickerName: '字母小书虫',
+    blurb: 'H 到 N，边听边认大小写和字母音', sticker: '📚', stickerName: '字母小书虫',
+    dialogue: {
+      title: '我的字母书', scene: '一起看字母书', goal: '会用 This is... 和 What letter? 介绍字母',
+      lines: [
+        { who: 'kid', en: 'Look! This is my letter book.', zh: '看！这是我的字母书。' },
+        { who: 'bobo', en: 'What letter is it?', zh: '这是什么字母？' },
+        { who: 'kid', en: "It's H! H is for hat.", zh: '是 H！H 代表帽子。' },
+        { who: 'bobo', en: 'I like your hat!', zh: '我喜欢你的帽子！' },
+        { who: 'kid', en: 'Thank you!', zh: '谢谢你！' }
+      ]
+    },
     words: [
-      { id: 'letter-h', kind: 'letter', en: 'H', lower: 'h', zh: '字母 H', phonetic: '/eɪtʃ/', visual: 'letter', color: '#B155E8', emoji: '👒', exampleEn: 'hat', exampleZh: '帽子', sentence: 'H is for hat.', sentenceZh: 'H 代表 hat（帽子）。' },
-      { id: 'letter-i', kind: 'letter', en: 'I', lower: 'i', zh: '字母 I', phonetic: '/aɪ/', visual: 'letter', color: '#E555A8', emoji: '🍦', exampleEn: 'ice cream', exampleZh: '冰淇淋', sentence: 'I is for ice cream.', sentenceZh: 'I 代表 ice cream（冰淇淋）。' },
-      { id: 'letter-j', kind: 'letter', en: 'J', lower: 'j', zh: '字母 J', phonetic: '/dʒeɪ/', visual: 'letter', color: '#F0645A', emoji: '🧃', exampleEn: 'juice', exampleZh: '果汁', sentence: 'J is for juice.', sentenceZh: 'J 代表 juice（果汁）。' },
-      { id: 'letter-k', kind: 'letter', en: 'K', lower: 'k', zh: '字母 K', phonetic: '/keɪ/', visual: 'letter', color: '#FF9F43', emoji: '🪁', exampleEn: 'kite', exampleZh: '风筝', sentence: 'K is for kite.', sentenceZh: 'K 代表 kite（风筝）。' },
-      { id: 'letter-l', kind: 'letter', en: 'L', lower: 'l', zh: '字母 L', phonetic: '/el/', visual: 'letter', color: '#27B574', emoji: '🦁', exampleEn: 'lion', exampleZh: '狮子', sentence: 'L is for lion.', sentenceZh: 'L 代表 lion（狮子）。' },
-      { id: 'letter-m', kind: 'letter', en: 'M', lower: 'm', zh: '字母 M', phonetic: '/em/', visual: 'letter', color: '#1FA9BC', emoji: '🌙', exampleEn: 'moon', exampleZh: '月亮', sentence: 'M is for moon.', sentenceZh: 'M 代表 moon（月亮）。' },
-      { id: 'letter-n', kind: 'letter', en: 'N', lower: 'n', zh: '字母 N', phonetic: '/en/', visual: 'letter', color: '#3B82F6', emoji: '👃', exampleEn: 'nose', exampleZh: '鼻子', sentence: 'N is for nose.', sentenceZh: 'N 代表 nose（鼻子）。' }
+      { id: 'letter-h', kind: 'letter', en: 'H', lower: 'h', zh: '字母 H', phonetic: '/eɪtʃ/', sound: '/h/', visual: 'letter', color: '#B155E8', emoji: '👒', exampleEn: 'hat', exampleZh: '帽子', sentence: 'H is for hat.', sentenceZh: 'H 代表 hat（帽子）。' },
+      { id: 'letter-i', kind: 'letter', en: 'I', lower: 'i', zh: '字母 I', phonetic: '/aɪ/', sound: '/aɪ/', visual: 'letter', color: '#E555A8', emoji: '🍦', exampleEn: 'ice cream', exampleZh: '冰淇淋', sentence: 'I is for ice cream.', sentenceZh: 'I 代表 ice cream（冰淇淋）。' },
+      { id: 'letter-j', kind: 'letter', en: 'J', lower: 'j', zh: '字母 J', phonetic: '/dʒeɪ/', sound: '/dʒ/', visual: 'letter', color: '#F0645A', emoji: '🧃', exampleEn: 'juice', exampleZh: '果汁', sentence: 'J is for juice.', sentenceZh: 'J 代表 juice（果汁）。' },
+      { id: 'letter-k', kind: 'letter', en: 'K', lower: 'k', zh: '字母 K', phonetic: '/keɪ/', sound: '/k/', visual: 'letter', color: '#FF9F43', emoji: '🪁', exampleEn: 'kite', exampleZh: '风筝', sentence: 'K is for kite.', sentenceZh: 'K 代表 kite（风筝）。' },
+      { id: 'letter-l', kind: 'letter', en: 'L', lower: 'l', zh: '字母 L', phonetic: '/el/', sound: '/l/', visual: 'letter', color: '#27B574', emoji: '🦁', exampleEn: 'lion', exampleZh: '狮子', sentence: 'L is for lion.', sentenceZh: 'L 代表 lion（狮子）。' },
+      { id: 'letter-m', kind: 'letter', en: 'M', lower: 'm', zh: '字母 M', phonetic: '/em/', sound: '/m/', visual: 'letter', color: '#1FA9BC', emoji: '🌙', exampleEn: 'moon', exampleZh: '月亮', sentence: 'M is for moon.', sentenceZh: 'M 代表 moon（月亮）。' },
+      { id: 'letter-n', kind: 'letter', en: 'N', lower: 'n', zh: '字母 N', phonetic: '/en/', sound: '/n/', visual: 'letter', color: '#3B82F6', emoji: '👃', exampleEn: 'nose', exampleZh: '鼻子', sentence: 'N is for nose.', sentenceZh: 'N 代表 nose（鼻子）。' }
     ]
   },
   {
     id: 'letters-ot', name: '字母星球 O–T', en: 'Letters O–T', icon: '🔠', kind: 'letters',
     color: '#F06292', dark: '#B32E5C', soft: '#FFF0F5', border: '#FFD0DF',
-    blurb: 'O 到 T，跟着节奏读字母', sticker: '🎵', stickerName: '字母歌唱家',
+    blurb: 'O 到 T，跟着节奏读字母名和字母音', sticker: '🎵', stickerName: '字母歌唱家',
+    dialogue: {
+      title: '找字母', scene: '在公园找字母', goal: '会用 I see... 说出看到的字母',
+      lines: [
+        { who: 'bobo', en: 'Look at the sky! What letter is it?', zh: '看天空！这是什么字母？' },
+        { who: 'kid', en: 'I see O!', zh: '我看见 O！' },
+        { who: 'bobo', en: 'O is for orange.', zh: 'O 代表橙子。' },
+        { who: 'kid', en: 'I see P for panda!', zh: '我看见 P，代表熊猫！' },
+        { who: 'bobo', en: 'You know so many letters!', zh: '你认识好多字母呀！' }
+      ]
+    },
     words: [
-      { id: 'letter-o', kind: 'letter', en: 'O', lower: 'o', zh: '字母 O', phonetic: '/oʊ/', visual: 'letter', color: '#FF9138', emoji: '🍊', exampleEn: 'orange', exampleZh: '橙子', sentence: 'O is for orange.', sentenceZh: 'O 代表 orange（橙子）。' },
-      { id: 'letter-p', kind: 'letter', en: 'P', lower: 'p', zh: '字母 P', phonetic: '/piː/', visual: 'letter', color: '#7459F5', emoji: '🐼', exampleEn: 'panda', exampleZh: '熊猫', sentence: 'P is for panda.', sentenceZh: 'P 代表 panda（熊猫）。' },
-      { id: 'letter-q', kind: 'letter', en: 'Q', lower: 'q', zh: '字母 Q', phonetic: '/kjuː/', visual: 'letter', color: '#B155E8', emoji: '👸', exampleEn: 'queen', exampleZh: '女王', sentence: 'Q is for queen.', sentenceZh: 'Q 代表 queen（女王）。' },
-      { id: 'letter-r', kind: 'letter', en: 'R', lower: 'r', zh: '字母 R', phonetic: '/ɑːr/', visual: 'letter', color: '#E555A8', emoji: '🐰', exampleEn: 'rabbit', exampleZh: '兔子', sentence: 'R is for rabbit.', sentenceZh: 'R 代表 rabbit（兔子）。' },
-      { id: 'letter-s', kind: 'letter', en: 'S', lower: 's', zh: '字母 S', phonetic: '/es/', visual: 'letter', color: '#E0A100', emoji: '☀️', exampleEn: 'sun', exampleZh: '太阳', sentence: 'S is for sun.', sentenceZh: 'S 代表 sun（太阳）。' },
-      { id: 'letter-t', kind: 'letter', en: 'T', lower: 't', zh: '字母 T', phonetic: '/tiː/', visual: 'letter', color: '#F0645A', emoji: '🐯', exampleEn: 'tiger', exampleZh: '老虎', sentence: 'T is for tiger.', sentenceZh: 'T 代表 tiger（老虎）。' }
+      { id: 'letter-o', kind: 'letter', en: 'O', lower: 'o', zh: '字母 O', phonetic: '/oʊ/', sound: '/ɒ/', visual: 'letter', color: '#FF9138', emoji: '🍊', exampleEn: 'orange', exampleZh: '橙子', sentence: 'O is for orange.', sentenceZh: 'O 代表 orange（橙子）。' },
+      { id: 'letter-p', kind: 'letter', en: 'P', lower: 'p', zh: '字母 P', phonetic: '/piː/', sound: '/p/', visual: 'letter', color: '#7459F5', emoji: '🐼', exampleEn: 'panda', exampleZh: '熊猫', sentence: 'P is for panda.', sentenceZh: 'P 代表 panda（熊猫）。' },
+      { id: 'letter-q', kind: 'letter', en: 'Q', lower: 'q', zh: '字母 Q', phonetic: '/kjuː/', sound: '/kw/', visual: 'letter', color: '#B155E8', emoji: '👸', exampleEn: 'queen', exampleZh: '女王', sentence: 'Q is for queen.', sentenceZh: 'Q 代表 queen（女王）。' },
+      { id: 'letter-r', kind: 'letter', en: 'R', lower: 'r', zh: '字母 R', phonetic: '/ɑːr/', sound: '/r/', visual: 'letter', color: '#E555A8', emoji: '🐰', exampleEn: 'rabbit', exampleZh: '兔子', sentence: 'R is for rabbit.', sentenceZh: 'R 代表 rabbit（兔子）。' },
+      { id: 'letter-s', kind: 'letter', en: 'S', lower: 's', zh: '字母 S', phonetic: '/es/', sound: '/s/', visual: 'letter', color: '#E0A100', emoji: '☀️', exampleEn: 'sun', exampleZh: '太阳', sentence: 'S is for sun.', sentenceZh: 'S 代表 sun（太阳）。' },
+      { id: 'letter-t', kind: 'letter', en: 'T', lower: 't', zh: '字母 T', phonetic: '/tiː/', sound: '/t/', visual: 'letter', color: '#F0645A', emoji: '🐯', exampleEn: 'tiger', exampleZh: '老虎', sentence: 'T is for tiger.', sentenceZh: 'T 代表 tiger（老虎）。' }
     ]
   },
   {
     id: 'letters-uz', name: '字母星球 U–Z', en: 'Letters U–Z', icon: '🔡', kind: 'letters',
     color: '#E8A317', dark: '#946000', soft: '#FFF7E0', border: '#FFE3A6',
     blurb: 'U 到 Z，集齐 26 个字母', sticker: '🏅', stickerName: '字母小冠军',
+    dialogue: {
+      title: '字母火车', scene: '字母火车出发啦', goal: '会用 I can say... 说字母',
+      lines: [
+        { who: 'bobo', en: "Let's play a letter game!", zh: '我们来玩字母游戏吧！' },
+        { who: 'kid', en: 'U, V, W! I can say them!', zh: 'U、V、W！我会读！' },
+        { who: 'bobo', en: 'Super! What is W for?', zh: '太棒了！W 代表什么？' },
+        { who: 'kid', en: 'W is for watermelon!', zh: 'W 代表西瓜！' },
+        { who: 'bobo', en: 'Yummy! U, V, W, X, Y, Z!', zh: '真好吃！U、V、W、X、Y、Z！' }
+      ]
+    },
     words: [
-      { id: 'letter-u', kind: 'letter', en: 'U', lower: 'u', zh: '字母 U', phonetic: '/juː/', visual: 'letter', color: '#27B574', emoji: '☂️', exampleEn: 'umbrella', exampleZh: '雨伞', sentence: 'U is for umbrella.', sentenceZh: 'U 代表 umbrella（雨伞）。' },
-      { id: 'letter-v', kind: 'letter', en: 'V', lower: 'v', zh: '字母 V', phonetic: '/viː/', visual: 'letter', color: '#3B82F6', emoji: '🎻', exampleEn: 'violin', exampleZh: '小提琴', sentence: 'V is for violin.', sentenceZh: 'V 代表 violin（小提琴）。' },
-      { id: 'letter-w', kind: 'letter', en: 'W', lower: 'w', zh: '字母 W', phonetic: '/ˈdʌbəljuː/', visual: 'letter', color: '#1FA9BC', emoji: '🍉', exampleEn: 'watermelon', exampleZh: '西瓜', sentence: 'W is for watermelon.', sentenceZh: 'W 代表 watermelon（西瓜）。' },
-      { id: 'letter-x', kind: 'letter', en: 'X', lower: 'x', zh: '字母 X', phonetic: '/eks/', visual: 'letter', color: '#7459F5', emoji: '📦', exampleEn: 'box', exampleZh: '盒子', sentence: 'X is for box.', sentenceZh: 'X 代表 box（盒子）。' },
-      { id: 'letter-y', kind: 'letter', en: 'Y', lower: 'y', zh: '字母 Y', phonetic: '/waɪ/', visual: 'letter', color: '#E555A8', emoji: '🪀', exampleEn: 'yo-yo', exampleZh: '溜溜球', sentence: 'Y is for yo-yo.', sentenceZh: 'Y 代表 yo-yo（溜溜球）。' },
-      { id: 'letter-z', kind: 'letter', en: 'Z', lower: 'z', zh: '字母 Z', phonetic: '/ziː/', visual: 'letter', color: '#A8684A', emoji: '🦓', exampleEn: 'zebra', exampleZh: '斑马', sentence: 'Z is for zebra.', sentenceZh: 'Z 代表 zebra（斑马）。' }
+      { id: 'letter-u', kind: 'letter', en: 'U', lower: 'u', zh: '字母 U', phonetic: '/juː/', sound: '/ʌ/', visual: 'letter', color: '#27B574', emoji: '☂️', exampleEn: 'umbrella', exampleZh: '雨伞', sentence: 'U is for umbrella.', sentenceZh: 'U 代表 umbrella（雨伞）。' },
+      { id: 'letter-v', kind: 'letter', en: 'V', lower: 'v', zh: '字母 V', phonetic: '/viː/', sound: '/v/', visual: 'letter', color: '#3B82F6', emoji: '🎻', exampleEn: 'violin', exampleZh: '小提琴', sentence: 'V is for violin.', sentenceZh: 'V 代表 violin（小提琴）。' },
+      { id: 'letter-w', kind: 'letter', en: 'W', lower: 'w', zh: '字母 W', phonetic: '/ˈdʌbəljuː/', sound: '/w/', visual: 'letter', color: '#1FA9BC', emoji: '🍉', exampleEn: 'watermelon', exampleZh: '西瓜', sentence: 'W is for watermelon.', sentenceZh: 'W 代表 watermelon（西瓜）。' },
+      { id: 'letter-x', kind: 'letter', en: 'X', lower: 'x', zh: '字母 X', phonetic: '/eks/', sound: '/ks/', visual: 'letter', color: '#7459F5', emoji: '📦', exampleEn: 'box', exampleZh: '盒子', sentence: 'X is for box.', sentenceZh: 'X 代表 box（盒子）。' },
+      { id: 'letter-y', kind: 'letter', en: 'Y', lower: 'y', zh: '字母 Y', phonetic: '/waɪ/', sound: '/j/', visual: 'letter', color: '#E555A8', emoji: '🪀', exampleEn: 'yo-yo', exampleZh: '溜溜球', sentence: 'Y is for yo-yo.', sentenceZh: 'Y 代表 yo-yo（溜溜球）。' },
+      { id: 'letter-z', kind: 'letter', en: 'Z', lower: 'z', zh: '字母 Z', phonetic: '/ziː/', sound: '/z/', visual: 'letter', color: '#A8684A', emoji: '🦓', exampleEn: 'zebra', exampleZh: '斑马', sentence: 'Z is for zebra.', sentenceZh: 'Z 代表 zebra（斑马）。' }
+    ]
+  },
+  {
+    id: 'phonics-a', name: '拼读星球 a', en: 'Short a', icon: '🐱', kind: 'phonics',
+    color: '#2FB673', dark: '#137547', soft: '#E8FAF0', border: '#BCEBD1',
+    blurb: '短元音 a：c-a-t → cat，试着拼一拼', sticker: '🐱', stickerName: '短元音 a 徽章',
+    dialogue: {
+      title: '小猫和小老鼠', scene: '在小院子里', goal: '会读短元音 a 的 CVC 拼读词',
+      lines: [
+        { who: 'bobo', en: 'Look at the cat!', zh: '看那只猫！' },
+        { who: 'kid', en: 'The cat has a hat.', zh: '这只猫戴着一顶帽子。' },
+        { who: 'bobo', en: 'Look at the rat!', zh: '看那只老鼠！' },
+        { who: 'kid', en: 'The rat has a bag.', zh: '这只老鼠背着一个书包。' },
+        { who: 'bobo', en: 'Ha ha! What fun!', zh: '哈哈！真有趣！' }
+      ]
+    },
+    words: [
+      { id: 'cat', kind: 'phonics', en: 'cat', zh: '猫', phonetic: '/kæt/', emoji: '🐱', onset: 'c', rime: 'at', phonemes: ['/k/', '/æ/', '/t/'], sentence: 'I see a cat.', sentenceZh: '我看见一只猫。' },
+      { id: 'hat', kind: 'phonics', en: 'hat', zh: '帽子', phonetic: '/hæt/', emoji: '🎩', onset: 'h', rime: 'at', phonemes: ['/h/', '/æ/', '/t/'], sentence: 'I have a hat.', sentenceZh: '我有一顶帽子。' },
+      { id: 'bat', kind: 'phonics', en: 'bat', zh: '蝙蝠', phonetic: '/bæt/', emoji: '🦇', onset: 'b', rime: 'at', phonemes: ['/b/', '/æ/', '/t/'], sentence: 'The bat can fly.', sentenceZh: '蝙蝠会飞。' },
+      { id: 'rat', kind: 'phonics', en: 'rat', zh: '老鼠', phonetic: '/ræt/', emoji: '🐀', onset: 'r', rime: 'at', phonemes: ['/r/', '/æ/', '/t/'], sentence: 'The rat is small.', sentenceZh: '老鼠很小。' },
+      { id: 'map', kind: 'phonics', en: 'map', zh: '地图', phonetic: '/mæp/', emoji: '🗺️', onset: 'm', rime: 'ap', phonemes: ['/m/', '/æ/', '/p/'], sentence: 'This is a map.', sentenceZh: '这是一张地图。' },
+      { id: 'cap', kind: 'phonics', en: 'cap', zh: '便帽', phonetic: '/kæp/', emoji: '🧢', onset: 'c', rime: 'ap', phonemes: ['/k/', '/æ/', '/p/'], sentence: 'I like my cap.', sentenceZh: '我喜欢我的帽子。' },
+      { id: 'bag', kind: 'phonics', en: 'bag', zh: '书包', phonetic: '/bæɡ/', emoji: '🎒', onset: 'b', rime: 'ag', phonemes: ['/b/', '/æ/', '/ɡ/'], sentence: 'This is my bag.', sentenceZh: '这是我的书包。' },
+      { id: 'fan', kind: 'phonics', en: 'fan', zh: '扇子', phonetic: '/fæn/', emoji: '🪭', onset: 'f', rime: 'an', phonemes: ['/f/', '/æ/', '/n/'], sentence: 'I have a fan.', sentenceZh: '我有一把扇子。' }
+    ]
+  },
+  {
+    id: 'phonics-e', name: '拼读星球 e', en: 'Short e', icon: '🐔', kind: 'phonics',
+    color: '#F08A3C', dark: '#A85412', soft: '#FFF4E8', border: '#FFD9B8',
+    blurb: '短元音 e：h-e-n → hen，试着拼一拼', sticker: '🐔', stickerName: '短元音 e 徽章',
+    dialogue: {
+      title: '母鸡的蛋', scene: '在农场里', goal: '会读短元音 e 的 CVC 拼读词',
+      lines: [
+        { who: 'bobo', en: 'Look! Ten eggs!', zh: '看！十个蛋！' },
+        { who: 'kid', en: 'Ten eggs in a net.', zh: '网里有十个蛋。' },
+        { who: 'bobo', en: 'Look! A red hen!', zh: '看！一只红色的母鸡！' },
+        { who: 'kid', en: 'The hen has ten eggs.', zh: '母鸡有十个蛋。' },
+        { who: 'bobo', en: 'What a busy hen!', zh: '多忙的母鸡呀！' }
+      ]
+    },
+    words: [
+      { id: 'red', kind: 'phonics', en: 'red', zh: '红色', phonetic: '/red/', emoji: '🟥', onset: 'r', rime: 'ed', phonemes: ['/r/', '/e/', '/d/'], sentence: 'The apple is red.', sentenceZh: '苹果是红色的。' },
+      { id: 'bed', kind: 'phonics', en: 'bed', zh: '床', phonetic: '/bed/', emoji: '🛏️', onset: 'b', rime: 'ed', phonemes: ['/b/', '/e/', '/d/'], sentence: 'I go to bed.', sentenceZh: '我去睡觉了。' },
+      { id: 'pen', kind: 'phonics', en: 'pen', zh: '钢笔', phonetic: '/pen/', emoji: '🖊️', onset: 'p', rime: 'en', phonemes: ['/p/', '/e/', '/n/'], sentence: 'This is a pen.', sentenceZh: '这是一支钢笔。' },
+      { id: 'hen', kind: 'phonics', en: 'hen', zh: '母鸡', phonetic: '/hen/', emoji: '🐔', onset: 'h', rime: 'en', phonemes: ['/h/', '/e/', '/n/'], sentence: 'I see a hen.', sentenceZh: '我看见一只母鸡。' },
+      { id: 'ten', kind: 'phonics', en: 'ten', zh: '十', phonetic: '/ten/', emoji: '🔟', onset: 't', rime: 'en', phonemes: ['/t/', '/e/', '/n/'], sentence: 'I see ten eggs.', sentenceZh: '我看见十个鸡蛋。' },
+      { id: 'net', kind: 'phonics', en: 'net', zh: '网', phonetic: '/net/', emoji: '🥅', onset: 'n', rime: 'et', phonemes: ['/n/', '/e/', '/t/'], sentence: 'The net is big.', sentenceZh: '这张网很大。' },
+      { id: 'leg', kind: 'phonics', en: 'leg', zh: '腿', phonetic: '/leɡ/', emoji: '🦵', onset: 'l', rime: 'eg', phonemes: ['/l/', '/e/', '/ɡ/'], sentence: 'I have two legs.', sentenceZh: '我有两条腿。' },
+      { id: 'jet', kind: 'phonics', en: 'jet', zh: '喷气式飞机', phonetic: '/dʒet/', emoji: '✈️', onset: 'j', rime: 'et', phonemes: ['/dʒ/', '/e/', '/t/'], sentence: 'The jet is fast.', sentenceZh: '喷气式飞机很快。' }
+    ]
+  },
+  {
+    id: 'phonics-i', name: '拼读星球 i', en: 'Short i', icon: '🐷', kind: 'phonics',
+    color: '#E555A8', dark: '#A52A6E', soft: '#FDEEF6', border: '#F8C8E2',
+    blurb: '短元音 i：p-i-g → pig，试着拼一拼', sticker: '🐷', stickerName: '短元音 i 徽章',
+    dialogue: {
+      title: '小孩和小猪', scene: '在草地上', goal: '会读短元音 i 的 CVC 拼读词',
+      lines: [
+        { who: 'bobo', en: 'Look! A kid and a pig.', zh: '看！一个小孩和一只小猪。' },
+        { who: 'kid', en: 'The pig is big.', zh: '小猪真大！' },
+        { who: 'bobo', en: 'The kid can dig.', zh: '小孩会挖土。' },
+        { who: 'kid', en: 'The pig can dig too!', zh: '小猪也会挖土！' },
+        { who: 'bobo', en: 'Hug the pig!', zh: '抱抱小猪！' }
+      ]
+    },
+    words: [
+      { id: 'pig', kind: 'phonics', en: 'pig', zh: '小猪', phonetic: '/pɪɡ/', emoji: '🐷', onset: 'p', rime: 'ig', phonemes: ['/p/', '/ɪ/', '/ɡ/'], sentence: 'The pig is pink.', sentenceZh: '小猪是粉色的。' },
+      { id: 'six', kind: 'phonics', en: 'six', zh: '六', phonetic: '/sɪks/', emoji: '6️⃣', onset: 's', rime: 'ix', phonemes: ['/s/', '/ɪ/', '/ks/'], sentence: 'I see six pigs.', sentenceZh: '我看见六只小猪。' },
+      { id: 'kid', kind: 'phonics', en: 'kid', zh: '小孩', phonetic: '/kɪd/', emoji: '🧒', onset: 'k', rime: 'id', phonemes: ['/k/', '/ɪ/', '/d/'], sentence: 'I am a kid.', sentenceZh: '我是一个小孩。' },
+      { id: 'lip', kind: 'phonics', en: 'lip', zh: '嘴唇', phonetic: '/lɪp/', emoji: '👄', onset: 'l', rime: 'ip', phonemes: ['/l/', '/ɪ/', '/p/'], sentence: 'I have two lips.', sentenceZh: '我有两片嘴唇。' },
+      { id: 'pin', kind: 'phonics', en: 'pin', zh: '图钉', phonetic: '/pɪn/', emoji: '📌', onset: 'p', rime: 'in', phonemes: ['/p/', '/ɪ/', '/n/'], sentence: 'This is a pin.', sentenceZh: '这是一枚图钉。' },
+      { id: 'dig', kind: 'phonics', en: 'dig', zh: '挖', phonetic: '/dɪɡ/', emoji: '⛏️', onset: 'd', rime: 'ig', phonemes: ['/d/', '/ɪ/', '/ɡ/'], sentence: 'I can dig.', sentenceZh: '我会挖土。' },
+      { id: 'bin', kind: 'phonics', en: 'bin', zh: '垃圾桶', phonetic: '/bɪn/', emoji: '🗑️', onset: 'b', rime: 'in', phonemes: ['/b/', '/ɪ/', '/n/'], sentence: 'This is a bin.', sentenceZh: '这是一个垃圾桶。' },
+      { id: 'fix', kind: 'phonics', en: 'fix', zh: '修理', phonetic: '/fɪks/', emoji: '🔧', onset: 'f', rime: 'ix', phonemes: ['/f/', '/ɪ/', '/ks/'], sentence: 'I can fix it.', sentenceZh: '我会修理它。' }
+    ]
+  },
+  {
+    id: 'phonics-o', name: '拼读星球 o', en: 'Short o', icon: '🦊', kind: 'phonics',
+    color: '#3B9EFF', dark: '#1C62B8', soft: '#EAF4FF', border: '#C4E0FF',
+    blurb: '短元音 o：f-o-x → fox，试着拼一拼', sticker: '🦊', stickerName: '短元音 o 徽章',
+    dialogue: {
+      title: '狐狸和狗', scene: '在森林里', goal: '会读短元音 o 的 CVC 拼读词',
+      lines: [
+        { who: 'bobo', en: 'Look! A fox and a dog.', zh: '看！一只狐狸和一只狗。' },
+        { who: 'kid', en: 'The fox has a box.', zh: '狐狸有一个盒子。' },
+        { who: 'bobo', en: 'The dog has a mop.', zh: '小狗有一把拖把。' },
+        { who: 'kid', en: 'The box is on the log.', zh: '盒子在木头上面。' },
+        { who: 'bobo', en: 'Hop, hop, fox!', zh: '跳呀跳，小狐狸！' }
+      ]
+    },
+    words: [
+      { id: 'dog', kind: 'phonics', en: 'dog', zh: '狗', phonetic: '/dɒɡ/', emoji: '🐶', onset: 'd', rime: 'og', phonemes: ['/d/', '/ɒ/', '/ɡ/'], sentence: 'The dog can run.', sentenceZh: '小狗会跑。' },
+      { id: 'box', kind: 'phonics', en: 'box', zh: '盒子', phonetic: '/bɒks/', emoji: '📦', onset: 'b', rime: 'ox', phonemes: ['/b/', '/ɒ/', '/ks/'], sentence: 'This is a box.', sentenceZh: '这是一个盒子。' },
+      { id: 'fox', kind: 'phonics', en: 'fox', zh: '狐狸', phonetic: '/fɒks/', emoji: '🦊', onset: 'f', rime: 'ox', phonemes: ['/f/', '/ɒ/', '/ks/'], sentence: 'The fox is orange.', sentenceZh: '狐狸是橙色的。' },
+      { id: 'hot', kind: 'phonics', en: 'hot', zh: '热的', phonetic: '/hɒt/', emoji: '🥵', onset: 'h', rime: 'ot', phonemes: ['/h/', '/ɒ/', '/t/'], sentence: 'It is hot.', sentenceZh: '天气很热。' },
+      { id: 'pot', kind: 'phonics', en: 'pot', zh: '锅', phonetic: '/pɒt/', emoji: '🍲', onset: 'p', rime: 'ot', phonemes: ['/p/', '/ɒ/', '/t/'], sentence: 'The pot is red.', sentenceZh: '锅是红色的。' },
+      { id: 'top', kind: 'phonics', en: 'top', zh: '顶部', phonetic: '/tɒp/', emoji: '🔝', onset: 't', rime: 'op', phonemes: ['/t/', '/ɒ/', '/p/'], sentence: 'I see the top.', sentenceZh: '我看见顶部。' },
+      { id: 'mop', kind: 'phonics', en: 'mop', zh: '拖把', phonetic: '/mɒp/', emoji: '🧹', onset: 'm', rime: 'op', phonemes: ['/m/', '/ɒ/', '/p/'], sentence: 'This is a mop.', sentenceZh: '这是一把拖把。' },
+      { id: 'log', kind: 'phonics', en: 'log', zh: '木头', phonetic: '/lɒɡ/', emoji: '🪵', onset: 'l', rime: 'og', phonemes: ['/l/', '/ɒ/', '/ɡ/'], sentence: 'I see a log.', sentenceZh: '我看见一段木头。' }
+    ]
+  },
+  {
+    id: 'phonics-u', name: '拼读星球 u', en: 'Short u', icon: '🚌', kind: 'phonics',
+    color: '#7459F5', dark: '#4A34B8', soft: '#F1EDFF', border: '#D9D0FF',
+    blurb: '短元音 u：b-u-s → bus，试着拼一拼', sticker: '🚌', stickerName: '短元音 u 徽章',
+    dialogue: {
+      title: '太阳出来啦', scene: '在车站', goal: '会读短元音 u 的 CVC 拼读词',
+      lines: [
+        { who: 'bobo', en: 'Look at the sun!', zh: '看太阳！' },
+        { who: 'kid', en: 'I see the sun!', zh: '我看见太阳啦！' },
+        { who: 'bobo', en: 'Look at the bus!', zh: '看那辆公交车！' },
+        { who: 'kid', en: 'A bug is on the bus!', zh: '一只小虫在公交车上！' },
+        { who: 'bobo', en: 'What fun! Run, bug, run!', zh: '真有趣！小虫快跑！' }
+      ]
+    },
+    words: [
+      { id: 'sun', kind: 'phonics', en: 'sun', zh: '太阳', phonetic: '/sʌn/', emoji: '☀️', onset: 's', rime: 'un', phonemes: ['/s/', '/ʌ/', '/n/'], sentence: 'I see the sun.', sentenceZh: '我看见太阳。' },
+      { id: 'bus', kind: 'phonics', en: 'bus', zh: '公交车', phonetic: '/bʌs/', emoji: '🚌', onset: 'b', rime: 'us', phonemes: ['/b/', '/ʌ/', '/s/'], sentence: 'This is a bus.', sentenceZh: '这是一辆公交车。' },
+      { id: 'cup', kind: 'phonics', en: 'cup', zh: '杯子', phonetic: '/kʌp/', emoji: '🥤', onset: 'c', rime: 'up', phonemes: ['/k/', '/ʌ/', '/p/'], sentence: 'I have a cup.', sentenceZh: '我有一个杯子。' },
+      { id: 'bug', kind: 'phonics', en: 'bug', zh: '小虫', phonetic: '/bʌɡ/', emoji: '🐞', onset: 'b', rime: 'ug', phonemes: ['/b/', '/ʌ/', '/ɡ/'], sentence: 'I see a bug.', sentenceZh: '我看见一只小虫。' },
+      { id: 'nut', kind: 'phonics', en: 'nut', zh: '坚果', phonetic: '/nʌt/', emoji: '🥜', onset: 'n', rime: 'ut', phonemes: ['/n/', '/ʌ/', '/t/'], sentence: 'The nut is small.', sentenceZh: '坚果很小。' },
+      { id: 'hug', kind: 'phonics', en: 'hug', zh: '拥抱', phonetic: '/hʌɡ/', emoji: '🤗', onset: 'h', rime: 'ug', phonemes: ['/h/', '/ʌ/', '/ɡ/'], sentence: 'I can hug.', sentenceZh: '我会拥抱。' },
+      { id: 'run', kind: 'phonics', en: 'run', zh: '跑', phonetic: '/rʌn/', emoji: '🏃', onset: 'r', rime: 'un', phonemes: ['/r/', '/ʌ/', '/n/'], sentence: 'I can run.', sentenceZh: '我会跑。' },
+      { id: 'fun', kind: 'phonics', en: 'fun', zh: '乐趣', phonetic: '/fʌn/', emoji: '🎉', onset: 'f', rime: 'un', phonemes: ['/f/', '/ʌ/', '/n/'], sentence: 'It is fun!', sentenceZh: '真有趣！' }
     ]
   },
   {
     id: 'colors', name: '颜色星球', en: 'Colors', icon: '🎨',
     color: '#FF7B6B', dark: '#C94836', soft: '#FFF0EC', border: '#FFD3CA',
     blurb: '红橙黄绿，说出彩虹的颜色', sticker: '🌈', stickerName: '彩虹徽章',
+    dialogue: {
+      title: '彩虹的颜色', scene: '在花园里', goal: '会问颜色，也会说颜色',
+      lines: [
+        { who: 'bobo', en: 'Look! What color is it?', zh: '看！它是什么颜色？' },
+        { who: 'kid', en: "It's red!", zh: '它是红色的！' },
+        { who: 'bobo', en: 'What color is the sky?', zh: '天空是什么颜色？' },
+        { who: 'kid', en: "It's blue. I like blue!", zh: '它是蓝色的。我喜欢蓝色！' },
+        { who: 'bobo', en: "Let's draw a rainbow!", zh: '我们来画一道彩虹吧！' }
+      ]
+    },
     words: [
       { id: 'red', en: 'red', zh: '红色', phonetic: '/red/', visual: 'swatch', color: '#FF5A5F', sentence: "It's red.", sentenceZh: '它是红色的。' },
       { id: 'yellow', en: 'yellow', zh: '黄色', phonetic: '/ˈjeloʊ/', visual: 'swatch', color: '#FFD43B', sentence: "It's yellow.", sentenceZh: '它是黄色的。' },
@@ -83,6 +262,16 @@ const UNITS = [
     id: 'animals', name: '动物星球', en: 'Animals', icon: '🐾',
     color: '#FFB648', dark: '#A86200', soft: '#FFF6E3', border: '#FFE1AC',
     blurb: '和可爱的小动物做朋友', sticker: '🐼', stickerName: '熊猫徽章',
+    dialogue: {
+      title: '动物园里', scene: '在动物园', goal: "会用 What's this? 问动物",
+      lines: [
+        { who: 'kid', en: "Look! What's this?", zh: '看！这是什么？' },
+        { who: 'bobo', en: "It's a panda!", zh: '它是一只熊猫！' },
+        { who: 'kid', en: "I like pandas. What's that?", zh: '我喜欢熊猫。那是什么？' },
+        { who: 'bobo', en: "It's an elephant! It's big.", zh: '它是一头大象！它很大。' },
+        { who: 'kid', en: 'Wow! I love animals!', zh: '哇！我喜欢动物！' }
+      ]
+    },
     words: [
       { id: 'cat', en: 'cat', zh: '猫', phonetic: '/kæt/', emoji: '🐱', sentence: "It's a cat.", sentenceZh: '它是一只猫。' },
       { id: 'dog', en: 'dog', zh: '狗', phonetic: '/dɒɡ/', emoji: '🐶', sentence: "It's a dog.", sentenceZh: '它是一只狗。' },
@@ -98,6 +287,16 @@ const UNITS = [
     id: 'fruits', name: '水果星球', en: 'Fruits', icon: '🍓',
     color: '#FF7FA8', dark: '#BE3C6B', soft: '#FFF0F5', border: '#FFD0DF',
     blurb: '甜甜的水果，一口一个单词', sticker: '🍉', stickerName: '西瓜徽章',
+    dialogue: {
+      title: '买水果', scene: '在水果店', goal: "会问喜好，也会说 I'd like...",
+      lines: [
+        { who: 'bobo', en: 'What would you like?', zh: '你想要什么？' },
+        { who: 'kid', en: "I'd like an apple, please.", zh: '我想要一个苹果。' },
+        { who: 'bobo', en: 'Here you are.', zh: '给你。' },
+        { who: 'kid', en: 'Thank you! Do you like apples?', zh: '谢谢你！你喜欢苹果吗？' },
+        { who: 'bobo', en: 'Yes, I do. Apples are sweet!', zh: '是的，我喜欢。苹果很甜！' }
+      ]
+    },
     words: [
       { id: 'apple', en: 'apple', zh: '苹果', phonetic: '/ˈæpl/', emoji: '🍎', sentence: "It's an apple.", sentenceZh: '这是一个苹果。' },
       { id: 'banana', en: 'banana', zh: '香蕉', phonetic: '/bəˈnænə/', emoji: '🍌', sentence: "It's a banana.", sentenceZh: '这是一个香蕉。' },
@@ -113,6 +312,16 @@ const UNITS = [
     id: 'numbers', name: '数字星球', en: 'Numbers', icon: '🔢',
     color: '#6C8BFF', dark: '#3A55C9', soft: '#EEF2FF', border: '#CFD9FF',
     blurb: '数一数，从 one 到 ten', sticker: '🚀', stickerName: '火箭徽章',
+    dialogue: {
+      title: '数星星', scene: '在夜晚的草地上', goal: '会问数量，会用 I see... 数数',
+      lines: [
+        { who: 'bobo', en: 'Look at the stars! How many?', zh: '看星星！有多少颗？' },
+        { who: 'kid', en: 'One, two, three! I see three stars.', zh: '一、二、三！我看见三颗星星。' },
+        { who: 'bobo', en: 'Look! More stars! How many now?', zh: '看！更多星星！现在有几颗？' },
+        { who: 'kid', en: 'Five! I see five stars.', zh: '五颗！我看见五颗星星。' },
+        { who: 'bobo', en: 'You can count so well!', zh: '你数得真好！' }
+      ]
+    },
     words: [
       { id: 'one', en: 'one', zh: '一', phonetic: '/wʌn/', visual: 'number', num: 1, color: '#FF6B6B', sentence: 'I see one star.', sentenceZh: '我看见一颗星星。' },
       { id: 'two', en: 'two', zh: '二', phonetic: '/tuː/', visual: 'number', num: 2, color: '#FF9F43', sentence: 'I see two stars.', sentenceZh: '我看见两颗星星。' },
@@ -130,6 +339,16 @@ const UNITS = [
     id: 'body', name: '身体星球', en: 'Body', icon: '🖐️',
     color: '#38C9A5', dark: '#0F8168', soft: '#E9FBF5', border: '#BEEFE1',
     blurb: '动动小手小脚，边说边做', sticker: '🤸', stickerName: '活力徽章',
+    dialogue: {
+      title: '动动身体', scene: '一起做早操', goal: '会用 This is my... 和 I have... 说身体',
+      lines: [
+        { who: 'bobo', en: "Let's play! Touch your nose.", zh: '我们来玩吧！摸摸你的鼻子。' },
+        { who: 'kid', en: 'This is my nose!', zh: '这是我的鼻子！' },
+        { who: 'bobo', en: 'Touch your ears!', zh: '摸摸你的耳朵！' },
+        { who: 'kid', en: 'I have two ears!', zh: '我有两只耳朵！' },
+        { who: 'bobo', en: 'Now touch your head. Ha ha!', zh: '现在摸摸你的头。哈哈！' }
+      ]
+    },
     words: [
       { id: 'head', en: 'head', zh: '头', phonetic: '/hed/', emoji: '🙂', sentence: 'I have one head.', sentenceZh: '我有一个头。' },
       { id: 'eye', en: 'eye', zh: '眼睛', phonetic: '/aɪ/', emoji: '👁️', sentence: 'I have two eyes.', sentenceZh: '我有两只眼睛。' },
@@ -145,6 +364,16 @@ const UNITS = [
     id: 'family', name: '家人星球', en: 'Family', icon: '🏠',
     color: '#FF9A62', dark: '#B65323', soft: '#FFF3EB', border: '#FFD5BF',
     blurb: '介绍你最喜欢的家人', sticker: '🏡', stickerName: '温暖小家',
+    dialogue: {
+      title: '我的家人', scene: '看家庭相册', goal: "会用 Who's this? 和 This is my... 介绍家人",
+      lines: [
+        { who: 'kid', en: 'Look! This is my family.', zh: '看！这是我的家人。' },
+        { who: 'bobo', en: "Who's this?", zh: '这是谁？' },
+        { who: 'kid', en: 'This is my mom. This is my dad.', zh: '这是我的妈妈。这是我的爸爸。' },
+        { who: 'bobo', en: "Who's that?", zh: '那是谁？' },
+        { who: 'kid', en: "That's my grandma. I love my family!", zh: '那是我的奶奶。我爱我的家人！' }
+      ]
+    },
     words: [
       { id: 'mom', en: 'mom', zh: '妈妈', phonetic: '/mɑːm/', emoji: '👩', sentence: 'This is my mom.', sentenceZh: '这是我的妈妈。' },
       { id: 'dad', en: 'dad', zh: '爸爸', phonetic: '/dæd/', emoji: '👨', sentence: 'This is my dad.', sentenceZh: '这是我的爸爸。' },
@@ -160,6 +389,16 @@ const UNITS = [
     id: 'school', name: '校园星球', en: 'School', icon: '🎒',
     color: '#7B8CFF', dark: '#4755C4', soft: '#F0F2FF', border: '#D3D9FF',
     blurb: '上学要用的小物品，一次认全', sticker: '✏️', stickerName: '文具徽章',
+    dialogue: {
+      title: '整理书包', scene: '上学前', goal: "会用 What's this? 和 Is this your...? 问文具",
+      lines: [
+        { who: 'bobo', en: "What's this?", zh: '这是什么？' },
+        { who: 'kid', en: "It's my book.", zh: '这是我的书。' },
+        { who: 'bobo', en: 'Is this your pen?', zh: '这是你的钢笔吗？' },
+        { who: 'kid', en: 'Yes, it is. And this is my pencil.', zh: '是的。这是我的铅笔。' },
+        { who: 'bobo', en: "Great! Let's go to school!", zh: '太棒了！我们去上学吧！' }
+      ]
+    },
     words: [
       { id: 'book', en: 'book', zh: '书', phonetic: '/bʊk/', emoji: '📕', sentence: 'This is my book.', sentenceZh: '这是我的书。' },
       { id: 'pen', en: 'pen', zh: '钢笔', phonetic: '/pen/', emoji: '🖊️', sentence: 'This is my pen.', sentenceZh: '这是我的钢笔。' },
@@ -175,6 +414,16 @@ const UNITS = [
     id: 'food', name: '美味星球', en: 'Food', icon: '🍰',
     color: '#E879C7', dark: '#A6378B', soft: '#FDF0FA', border: '#F8CEEB',
     blurb: '好吃的食物，用英语说出来', sticker: '🍩', stickerName: '甜甜圈徽章',
+    dialogue: {
+      title: '点餐', scene: '在小餐厅', goal: "会用 What would you like? 和 I'd like... 点餐",
+      lines: [
+        { who: 'bobo', en: 'Welcome! What would you like?', zh: '欢迎！你想要什么？' },
+        { who: 'kid', en: "I'd like some noodles, please.", zh: '我想要一些面条。' },
+        { who: 'bobo', en: 'And something to drink?', zh: '要喝点什么吗？' },
+        { who: 'kid', en: "I'd like some milk, please.", zh: '我想要一些牛奶。' },
+        { who: 'bobo', en: 'Here you are. Enjoy!', zh: '给你。慢慢享用！' }
+      ]
+    },
     words: [
       { id: 'milk', en: 'milk', zh: '牛奶', phonetic: '/mɪlk/', emoji: '🥛', sentence: 'I like milk.', sentenceZh: '我喜欢牛奶。' },
       { id: 'egg', en: 'egg', zh: '鸡蛋', phonetic: '/eɡ/', emoji: '🥚', sentence: 'I eat an egg.', sentenceZh: '我吃一个鸡蛋。' },
@@ -191,6 +440,8 @@ const UNITS = [
 /* 成长惊喜徽章：完成特定的小成就即可解锁 */
 const BONUS_STICKERS = [
   { id: 'alphabet', emoji: '👑', name: '字母小博士', desc: '点亮全部 4 颗字母星球', color: '#5C8DFF', soft: '#EEF4FF', dark: '#1E4FA8' },
+  { id: 'phonics', emoji: '🧩', name: '拼读小达人', desc: '点亮全部 5 颗拼读星球', color: '#2FB673', soft: '#E8FAF0', dark: '#137547' },
+  { id: 'dialogues', emoji: '🗣️', name: '对话小明星', desc: '完成 5 个单元的小对话', color: '#3B9EFF', soft: '#EAF4FF', dark: '#1C62B8' },
   { id: 'first-day', emoji: '🎯', name: '启航徽章', desc: '第一次达成每日小目标', color: '#FF9F43', soft: '#FFF4E2', dark: '#A85B00' },
   { id: 'speaker', emoji: '🎤', name: '开口小勇士', desc: '完成一次「开口说」', color: '#E4589A', soft: '#FDEFF6', dark: '#A62D69' },
   { id: 'streak3', emoji: '🔥', name: '坚持小星星', desc: '连续 3 天达成每日目标', color: '#FF6B5E', soft: '#FFF0EE', dark: '#B43A2F' },
@@ -203,8 +454,9 @@ const TIPS = [
   { title: '每天 10 分钟就够啦', body: '短时间、多次数，比一次学很久更容易记住。' },
   { title: '把英语带进生活', body: '吃香蕉时说 banana，看到小狗时说 dog，单词就活起来啦！' },
   { title: '先听，再跟读', body: '每个单词都可以点小喇叭反复听，听熟了再大声跟读。' },
+  { title: '拼一拼，更好记', body: '遇到拼读词，和孩子一起拆成字母块：c + at = cat，再慢慢读出来。' },
+  { title: '小对话演起来', body: '点开每颗星球的小对话，家长演啵啵、孩子演自己，开口说起来更自然。' },
   { title: '夸努力，不夸聪明', body: '“你刚才读了三遍，真坚持！”会让孩子更愿意继续尝试。' }
 ];
 
 const ENCOURAGEMENTS = ['太棒了！', '真厉害！', '你真棒！', '好耳朵！', '答对啦！'];
-
