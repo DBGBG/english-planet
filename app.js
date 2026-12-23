@@ -18,6 +18,20 @@
   const WORD_TOTAL = TOTAL_WORDS - LETTER_TOTAL - PHONICS_TOTAL;
   const WORD_MAP = {};
   UNITS.forEach((u) => u.words.forEach((w) => { WORD_MAP[`${u.id}:${w.id}`] = w; }));
+  const PASSAGE_MAP = typeof PASSAGES !== 'undefined' ? PASSAGES : {};
+  UNITS.forEach((u) => { u.passage = PASSAGE_MAP[u.id] || null; });
+  const LETTERS_A_Z = (typeof WRITING_LETTERS !== 'undefined' && Array.isArray(WRITING_LETTERS) && WRITING_LETTERS.length === 26)
+    ? WRITING_LETTERS : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const WRITING_GUIDE_CFG = (typeof WRITING_GUIDE !== 'undefined' && WRITING_GUIDE && typeof WRITING_GUIDE === 'object')
+    ? WRITING_GUIDE : { passRatio: 0.78, rewardStars: 1 };
+  const WRITING_COLORS = [
+    { color: '#5B54E8', soft: '#EEECFF', dark: '#3F38BE' },
+    { color: '#E4589A', soft: '#FDEFF6', dark: '#A62D69' },
+    { color: '#2BA8D9', soft: '#E8F7FF', dark: '#126B9B' },
+    { color: '#35B87A', soft: '#E8FAF0', dark: '#137A4C' },
+    { color: '#F08A3C', soft: '#FFF2E4', dark: '#A8520E' },
+    { color: '#8A63E8', soft: '#F1EBFF', dark: '#5A36B8' }
+  ];
 
   const COLORS_CONFETTI = ['#FFD75E', '#FF7B6B', '#6C63FF', '#35C97A', '#3B9EFF', '#FF7FB6', '#9B6BFF', '#FF9F43'];
   /* 语音识别偶尔会把同音词写出来，这里按“听起来对”放行 */
@@ -94,7 +108,7 @@
   function emptyUnitProgress() {
     const stages = {};
     STAGES.forEach((st) => { stages[st.id] = false; });
-    return { stages, best: { listen: 0, match: 0 }, bestStars: 0, lastPlayed: 0, dialogueDone: false };
+    return { stages, best: { listen: 0, match: 0 }, bestStars: 0, lastPlayed: 0, dialogueDone: false, passageDone: false };
   }
 
   function defaultState() {
@@ -105,6 +119,7 @@
       childName: '小小探险家',
       stars: 0,
       units,
+      writing: {},
       daily: {},
       goalDays: [],
       bonus: {},
@@ -143,8 +158,24 @@
       };
       let bestStars = Math.min(3, Math.max(0, Number(rawU.bestStars) || 0));
       if (bestStars > 0 && !STAGES.every((st) => stages[st.id])) bestStars = 0;
-      s.units[u.id] = { stages, best, bestStars, lastPlayed: Number(rawU.lastPlayed) || 0, dialogueDone: !!rawU.dialogueDone };
+      s.units[u.id] = {
+        stages, best, bestStars,
+        lastPlayed: Number(rawU.lastPlayed) || 0,
+        dialogueDone: !!rawU.dialogueDone,
+        passageDone: !!rawU.passageDone
+      };
     });
+
+    const writing = {};
+    if (raw.writing && typeof raw.writing === 'object') {
+      LETTERS_A_Z.forEach((letter) => {
+        const val = raw.writing[letter];
+        if (val && typeof val === 'object' && (val.upper || val.lower)) {
+          writing[letter] = { upper: !!val.upper, lower: !!val.lower };
+        }
+      });
+    }
+    s.writing = writing;
 
     if (raw.daily && typeof raw.daily === 'object') {
       Object.entries(raw.daily).forEach(([key, val]) => {
@@ -269,12 +300,46 @@
     return UNITS.filter((u) => state.units[u.id] && state.units[u.id].dialogueDone).length;
   }
 
+  function passageDoneCount() {
+    return UNITS.filter((u) => u.passage && state.units[u.id] && state.units[u.id].passageDone).length;
+  }
+
+  function writingRecord(letter) {
+    const rec = state.writing && state.writing[letter];
+    return { upper: !!(rec && rec.upper), lower: !!(rec && rec.lower) };
+  }
+
+  function isWritingLetterDone(letter) {
+    const rec = writingRecord(letter);
+    return rec.upper && rec.lower;
+  }
+
+  function writingLettersDoneCount() {
+    return LETTERS_A_Z.filter(isWritingLetterDone).length;
+  }
+
+  function writingCasesDoneCount() {
+    return LETTERS_A_Z.reduce((sum, letter) => {
+      const rec = writingRecord(letter);
+      return sum + (rec.upper ? 1 : 0) + (rec.lower ? 1 : 0);
+    }, 0);
+  }
+
+  function unitWritingStat(unit) {
+    if (!isLetterUnit(unit)) return null;
+    const letters = unit.words.map((w) => String(w.en || '').toUpperCase()).filter((x) => LETTERS_A_Z.includes(x));
+    if (!letters.length) return null;
+    return { done: letters.filter(isWritingLetterDone).length, total: letters.length };
+  }
+
   /* 徽章：满足条件时发放并返回新解锁的徽章 */
   function bonusUnlocked(id) {
     switch (id) {
       case 'alphabet': return LETTER_UNITS.length > 0 && LETTER_UNITS.every((u) => isUnitComplete(u.id));
       case 'phonics': return PHONICS_UNITS.length > 0 && PHONICS_UNITS.every((u) => isUnitComplete(u.id));
       case 'dialogues': return dialogueDoneCount() >= 5;
+      case 'reading': return passageDoneCount() >= 5;
+      case 'writing': return writingLettersDoneCount() >= LETTERS_A_Z.length;
       case 'first-day': return state.goalDays.length > 0;
       case 'speaker': return UNITS.some((u) => state.units[u.id].stages.speak);
       case 'streak3': return getStreak() >= 3;
@@ -537,8 +602,10 @@
   }
 
   /* 运行期状态 */
-  const app = { view: 'home', modal: null, lesson: null, result: null, enter: false };
+  const app = { view: 'home', modal: null, lesson: null, result: null, enter: false, rwTab: 'read' };
   const dialoguePlayer = { token: 0, active: false, unitId: null, timer: null };
+  const passagePlayer = { token: 0, active: false, unitId: null, timer: null };
+  const writingCtx = { active: false, letter: null, caseKey: null, canvas: null, ctx: null, guide: null, mask: null, hit: null, targetCount: 0, hitCount: 0, strokes: [], last: null, drawing: false, completed: false };
   let activeRecognition = null;
 
   /* =====================================================
@@ -558,6 +625,7 @@
     const initial = esc(Array.from(state.childName.trim() || '小')[0]);
     const nav = [
       ['home', '🗺️', '探险地图'],
+      ['readwrite', '📖', '读写乐园'],
       ['stickers', '🎖️', '贴纸册'],
       ['parent', '👪', '家长中心']
     ];
@@ -586,6 +654,7 @@
   function renderBottomNav(active) {
     const nav = [
       ['home', '🗺️', '探险地图'],
+      ['readwrite', '📖', '读写乐园'],
       ['stickers', '🎖️', '贴纸册'],
       ['parent', '👪', '家长中心']
     ];
@@ -693,7 +762,7 @@
               <p class="eyebrow">✨ 今日探险任务</p>
               <h1 id="hero-title">${greeting}，${esc(state.childName)}！</h1>
               <p class="hero-lead">${goalMet ? '今天的小目标已经达成，给自己鼓鼓掌吧！' : '和啵啵一起，把英语玩起来！'}</p>
-              <p class="hero-desc">每天 10 分钟，听一听、拼一拼、连一连、演一演、说一说。没有考试，也没有倒计时，只有一步一步的小惊喜。</p>
+              <p class="hero-desc">每天 10 分钟，听一听、拼一拼、连一连、演一演、说一说，还能读小语篇、在四线三格里描一描。没有考试，也没有倒计时，只有一步一步的小惊喜。</p>
               <div class="goal-box ${goalMet ? 'is-done' : ''}">
                 <div class="goal-top"><span>今日目标</span><strong>${goalMet ? '已达成 ✓' : `${Math.min(sessions, goal)} / ${goal} 次探险`}</strong></div>
                 <div class="goal-track" role="progressbar" aria-label="今日目标进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${goalPct}"><div class="goal-fill" style="width:${goalPct}%"></div></div>
@@ -728,6 +797,19 @@
               </div>
             </section>
           </div>
+
+          <section class="rw-promo" aria-label="读写乐园入口">
+            <div class="rw-promo-art" aria-hidden="true">📖✏️</div>
+            <div class="rw-promo-text">
+              <p class="eyebrow dark">读写乐园</p>
+              <h2>读一篇小语篇，描一描四线三格</h2>
+              <p>17 篇星球小故事，配上小问答；26 个字母用手指慢慢描，读完、写好都有小星星。</p>
+            </div>
+            <div class="rw-promo-actions">
+              <button class="btn btn-sun" data-action="nav-readwrite" data-tab="read"><span aria-hidden="true">📖</span> 去阅读 <small>${passageDoneCount()}/${UNITS.length}</small></button>
+              <button class="btn btn-ghost" data-action="nav-readwrite" data-tab="write"><span aria-hidden="true">✍️</span> 去描红 <small>${writingLettersDoneCount()}/${LETTERS_A_Z.length}</small></button>
+            </div>
+          </section>
 
           <section class="units-section" aria-labelledby="units-title">
             <div class="section-heading">
@@ -811,6 +893,111 @@
   }
 
   /* =====================================================
+     读写乐园：语篇阅读 + 四线三格描红
+     ===================================================== */
+  function renderPassageCard(unit) {
+    const psg = unit.passage;
+    if (!psg) return '';
+    const done = !!state.units[unit.id].passageDone;
+    const style = `--u-color:${unit.color};--u-dark:${unit.dark};--u-soft:${unit.soft};--u-border:${unit.border}`;
+    return `
+      <button type="button" class="passage-card ${done ? 'is-done' : ''}" style="${style}"
+        data-action="open-passage" data-unit="${unit.id}" aria-label="${done ? '再读一遍' : '读一读'}：${esc(psg.title)}，${esc(unit.name)}">
+        <div class="pc-top">
+          <span class="unit-icon-wrap" aria-hidden="true"><span class="unit-icon">${unit.icon}</span></span>
+          <span class="pc-chip">${done ? '已读完 ✓' : '+2⭐'}</span>
+        </div>
+        <p class="pc-unit">${esc(unit.name)} · 小语篇</p>
+        <h3 class="pc-title">${esc(psg.title)}</h3>
+        <p class="pc-zh">${esc(psg.zhTitle)}</p>
+        <div class="pc-foot"><span>📖 ${psg.sentences.length} 句 · 🧠 1 个小问答</span><span aria-hidden="true">→</span></div>
+      </button>`;
+  }
+
+  function renderWritingCard(letter, index) {
+    const rec = writingRecord(letter);
+    const done = rec.upper && rec.lower;
+    const theme = WRITING_COLORS[index % WRITING_COLORS.length];
+    const style = `--wc-color:${theme.color};--wc-soft:${theme.soft};--wc-dark:${theme.dark}`;
+    const cases = [['upper', '大写', rec.upper], ['lower', '小写', rec.lower]]
+      .map(([key, label, ok]) => `<span class="wc-case ${ok ? 'is-done' : ''}" title="${label}${ok ? '已描好' : '还没描'}">${ok ? '✓' : '·'} ${label}</span>`).join('');
+    return `
+      <button type="button" class="writing-card ${done ? 'is-done' : ''}" style="${style}"
+        data-action="open-writing" data-letter="${letter}" aria-label="描红字母 ${letter}${letter.toLowerCase()}，${done ? '已写好' : rec.upper || rec.lower ? '还差一半' : '去描红'}">
+        <span class="wc-grid" aria-hidden="true"><span class="wc-letter">${letter}${letter.toLowerCase()}</span></span>
+        <span class="wc-cases">${cases}</span>
+        <span class="wc-foot">${done ? '已写好 ✓' : '+1⭐'}</span>
+      </button>`;
+  }
+
+  function renderReadWrite() {
+    const tab = app.rwTab === 'write' ? 'write' : 'read';
+    const psgDone = passageDoneCount();
+    const wrDone = writingLettersDoneCount();
+    const entering = app.enter ? 'screen-enter' : '';
+    const legend = `
+      <div class="grid-legend" aria-label="四线三格示意：上格、中格、下格">
+        <svg viewBox="0 0 260 88" role="img" aria-label="四条横线分成上格、中格、下格">
+          <line x1="4" y1="10" x2="256" y2="10"/>
+          <line x1="4" y1="32" x2="256" y2="32" class="is-mid"/>
+          <line x1="4" y1="54" x2="256" y2="54" class="is-mid"/>
+          <line x1="4" y1="76" x2="256" y2="76"/>
+          <line x1="130" y1="10" x2="130" y2="76" class="is-center"/>
+          <text x="214" y="26">上格</text><text x="214" y="48">中格</text><text x="214" y="70">下格</text>
+          <text x="52" y="50" class="is-sample">Aa</text>
+        </svg>
+      </div>`;
+    const readPanel = `
+      <section class="rw-panel" aria-labelledby="rw-read-title">
+        <div class="section-heading">
+          <div><p class="eyebrow dark">📖 听读小语篇</p><h2 id="rw-read-title">每颗星球一篇小故事</h2></div>
+          <p class="section-sub">已读完 ${psgDone} / ${UNITS.length} 篇 · 每篇首次答对小问答 +2⭐</p>
+        </div>
+        <div class="passage-grid">${UNITS.map(renderPassageCard).join('')}</div>
+      </section>`;
+    const writePanel = `
+      <section class="rw-panel" aria-labelledby="rw-write-title">
+        <div class="section-heading">
+          <div><p class="eyebrow dark">✍️ 四线三格描红</p><h2 id="rw-write-title">用手指描一描 Aa–Zz</h2></div>
+          <p class="section-sub">已写好 ${wrDone} / ${LETTERS_A_Z.length} 个字母 · 大小写都描好，首次 +1⭐</p>
+        </div>
+        <div class="writing-guide card">
+          ${legend}
+          <div class="writing-guide-text">
+            <strong>怎么描？</strong>
+            <p>选一个字母，先描大写，再描小写。用手指、触控笔或鼠标沿着浅粉色的字母慢慢走一走，描满就成功啦！描歪、出格都没关系，随时可以「重新描」。</p>
+          </div>
+        </div>
+        <div class="writing-grid">${LETTERS_A_Z.map(renderWritingCard).join('')}</div>
+      </section>`;
+    return `
+      <div class="top-shell" data-view="readwrite">
+        ${renderHeader('readwrite')}
+        <main id="main" class="container page ${entering}">
+          <section class="page-hero rw-hero">
+            <div>
+              <p class="eyebrow">📖✍️ 读写乐园</p>
+              <h1>读一读，描一描</h1>
+              <p>先跟着啵啵听一篇星球小语篇，再动动手指在四线三格里描字母。读错、描歪都没有关系，慢慢来就好。</p>
+            </div>
+            <div class="rw-hero-stats">
+              <div class="rw-hero-stat"><span aria-hidden="true">📖</span><div><strong>${psgDone}<small> / ${UNITS.length}</small></strong><small>小语篇</small></div></div>
+              <div class="rw-hero-stat"><span aria-hidden="true">✍️</span><div><strong>${wrDone}<small> / ${LETTERS_A_Z.length}</small></strong><small>描红字母</small></div></div>
+            </div>
+          </section>
+
+          <div class="rw-tabs" role="group" aria-label="读写玩法">
+            <button type="button" class="rw-tab ${tab === 'read' ? 'is-active' : ''}" data-action="rw-tab" data-tab="read" aria-pressed="${tab === 'read'}"><span aria-hidden="true">📖</span> 语篇阅读 <small>${psgDone}/${UNITS.length}</small></button>
+            <button type="button" class="rw-tab ${tab === 'write' ? 'is-active' : ''}" data-action="rw-tab" data-tab="write" aria-pressed="${tab === 'write'}"><span aria-hidden="true">✍️</span> 四线三格 <small>${wrDone}/${LETTERS_A_Z.length}</small></button>
+          </div>
+
+          ${tab === 'read' ? readPanel : writePanel}
+        </main>
+        ${renderBottomNav('readwrite')}
+      </div>`;
+  }
+
+  /* =====================================================
      家长中心
      ===================================================== */
   function getLastSevenDays() {
@@ -880,14 +1067,22 @@
     }).join('');
     const chartLabel = `最近 7 天探险次数：${week.map((d) => `${d.label} ${d.sessions} 次`).join('，')}`;
     const unitRows = UNITS.map((u) => {
+      const us = state.units[u.id];
       const done = stageDoneCount(u.id);
-      const stars = state.units[u.id].bestStars;
-      const dlgDone = !!state.units[u.id].dialogueDone;
+      const stars = us.bestStars;
+      const dlgDone = !!us.dialogueDone;
+      const psgDone = !!us.passageDone;
+      const wl = unitWritingStat(u);
+      const extras = [
+        dlgDone ? '💬 小对话 ✓' : '',
+        psgDone ? '📖 语篇 ✓' : '',
+        wl ? `✍️ ${wl.done}/${wl.total}` : ''
+      ].filter(Boolean).join(' · ');
       return `
         <div class="unit-report-row">
           <span class="u-emoji" style="background:${u.soft}" aria-hidden="true">${u.icon}</span>
           <div class="u-report-info">
-            <div><strong>${esc(u.name)}</strong><span>${done}/4 关${dlgDone ? ' · 💬 小对话 ✓' : ''}</span></div>
+            <div><strong>${esc(u.name)}</strong><span>${done}/4 关${extras ? ' · ' + extras : ''}</span></div>
             <div class="u-report-bar" aria-hidden="true"><span style="width:${done / 4 * 100}%;background:${u.color}"></span></div>
           </div>
           <span class="u-report-stars" aria-label="掌握度 ${stars} / 3 颗星">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>
@@ -913,6 +1108,9 @@
             <div class="report-card"><span class="report-ico" style="--r-soft:#E9FBF3" aria-hidden="true">🌍</span><div class="report-meta"><span class="report-value">${doneUnits}<small>/ ${UNITS.length} 颗</small></span><span class="report-label">已点亮星球</span></div></div>
             <div class="report-card"><span class="report-ico" style="--r-soft:#FFF0EA" aria-hidden="true">🔥</span><div class="report-meta"><span class="report-value">${streak}<small>天</small></span><span class="report-label">连续达成目标</span></div></div>
             <div class="report-card"><span class="report-ico" style="--r-soft:#EAF4FF" aria-hidden="true">💬</span><div class="report-meta"><span class="report-value">${dialogueDoneCount()}<small>/ ${UNITS.length} 个</small></span><span class="report-label">小对话完成</span></div></div>
+            <div class="report-card"><span class="report-ico" style="--r-soft:#E7FAF7" aria-hidden="true">📖</span><div class="report-meta"><span class="report-value">${passageDoneCount()}<small>/ ${UNITS.length} 篇</small></span><span class="report-label">小语篇读完</span></div></div>
+            <div class="report-card"><span class="report-ico" style="--r-soft:#F1EBFF" aria-hidden="true">✍️</span><div class="report-meta"><span class="report-value">${writingLettersDoneCount()}<small>/ ${LETTERS_A_Z.length} 个</small></span><span class="report-label">字母描红完成</span></div></div>
+            <div class="report-card"><span class="report-ico" style="--r-soft:#FFF4E2" aria-hidden="true">🎖️</span><div class="report-meta"><span class="report-value">${getStickerCount()}<small>/ ${UNITS.length + BONUS_STICKERS.length} 枚</small></span><span class="report-label">贴纸已收集</span></div></div>
           </section>
 
           <div class="parent-columns">
@@ -980,7 +1178,7 @@
             <div class="tips-grid">
               <div class="parent-tip"><span class="num">01</span><strong>每天一小步，不贪多</strong><p>完成 1 次探险就及时夸奖，让学习停在“还想再玩一点”的时候，明天会更期待。</p></div>
               <div class="parent-tip"><span class="num">02</span><strong>先听再读，不急着纠正</strong><p>遇到读不准的音，先点小喇叭听标准发音，再鼓励孩子慢慢跟读；敢开口比读得准更重要。</p></div>
-              <div class="parent-tip"><span class="num">03</span><strong>小对话演起来，拼读拆开来</strong><p>和孩子分角色演一演每颗星球的小对话；遇到拼读词，一起拆成 c + at = cat，英语就活起来啦。</p></div>
+              <div class="parent-tip"><span class="num">03</span><strong>分角色演、读小语篇、描一描</strong><p>和孩子演一演小对话、读一读每颗星球的小语篇；用手指在四线三格里描字母，写歪也没关系，敢动笔就是进步。</p></div>
             </div>
           </section>
 
@@ -1035,6 +1233,16 @@
         </span>
         <span class="de-go" aria-hidden="true">→</span>
       </button>` : '';
+    const psg = unit.passage;
+    const passageEntry = psg ? `
+      <button type="button" class="dialogue-entry passage-entry ${us.passageDone ? 'is-done' : ''}" data-action="open-passage" data-unit="${unit.id}">
+        <span class="de-emoji" aria-hidden="true">📖</span>
+        <span class="de-text">
+          <span class="de-top"><strong>小语篇 · ${esc(psg.title)}</strong><em>${us.passageDone ? '已读完 ✓' : '+2⭐'}</em></span>
+          <small>${esc(psg.zhTitle)} · 听读 / 小问答</small>
+        </span>
+        <span class="de-go" aria-hidden="true">→</span>
+      </button>` : '';
     const wordNoun = isLetterUnit(unit) ? '字母' : isPhonicsUnit(unit) ? '拼读词' : '单词';
     const style = `--u-color:${unit.color};--u-dark:${unit.dark};--u-soft:${unit.soft};--u-border:${unit.border}`;
     return `
@@ -1054,6 +1262,7 @@
           </div>
           <div class="stage-list">${rows}</div>
           ${dialogueEntry}
+          ${passageEntry}
           <button type="button" class="btn btn-ghost btn-block" data-action="close-modal">先看看别的星球</button>
         </div>
       </div>`;
@@ -1320,6 +1529,633 @@
     }
   }
 
+  /* =====================================================
+     语篇阅读弹窗：逐句听读 + 连播 + 图片小问答
+     ===================================================== */
+  function setPassageHighlight(index) {
+    const root = $('#modal-root');
+    if (!root) return;
+    root.querySelectorAll('.is-speaking').forEach((el) => el.classList.remove('is-speaking'));
+    if (index === null || index === undefined) return;
+    root.querySelectorAll(`[data-psentence="${index}"]`).forEach((el) => el.classList.add('is-speaking'));
+  }
+
+  function syncPassagePlayButton() {
+    const btn = document.querySelector('#modal-root [data-action="passage-play-all"]');
+    if (!btn) return;
+    const playing = !!(app.modal && app.modal.type === 'passage' && app.modal.playing);
+    btn.classList.toggle('is-playing', playing);
+    btn.innerHTML = playing
+      ? '<span aria-hidden="true">⏹</span> 停止连播'
+      : '<span aria-hidden="true">▶</span> 连播全文';
+    btn.setAttribute('aria-label', playing ? '停止连播全文' : '连播全文');
+  }
+
+  function finishPassagePlayback(sequence) {
+    passagePlayer.active = false;
+    passagePlayer.unitId = null;
+    if (passagePlayer.timer) { clearTimeout(passagePlayer.timer); passagePlayer.timer = null; }
+    if (app.modal && app.modal.type === 'passage') {
+      app.modal.speaking = null;
+      if (sequence) app.modal.playing = false;
+    }
+    setPassageHighlight(null);
+    if (sequence) syncPassagePlayButton();
+  }
+
+  function stopPassagePlay() {
+    passagePlayer.token += 1;
+    if (passagePlayer.timer) { clearTimeout(passagePlayer.timer); passagePlayer.timer = null; }
+    const wasActive = passagePlayer.active;
+    const wasPlaying = !!(app.modal && app.modal.type === 'passage' && app.modal.playing);
+    passagePlayer.active = false;
+    passagePlayer.unitId = null;
+    if (wasActive) speech.stop();
+    if (app.modal && app.modal.type === 'passage') {
+      app.modal.speaking = null;
+      app.modal.playing = false;
+    }
+    setPassageHighlight(null);
+    if (wasPlaying) syncPassagePlayButton();
+  }
+
+  function speakPassageAt(unitId, startIndex, sequence) {
+    const unit = UNIT_MAP[unitId];
+    const lines = unit && unit.passage && unit.passage.sentences;
+    if (!lines || !lines.length) return;
+    if (passagePlayer.timer) { clearTimeout(passagePlayer.timer); passagePlayer.timer = null; }
+    const token = ++passagePlayer.token;
+    passagePlayer.active = true;
+    passagePlayer.unitId = unitId;
+    const isCurrent = () => token === passagePlayer.token
+      && !!app.modal && app.modal.type === 'passage' && app.modal.unitId === unitId;
+
+    const say = (i) => {
+      passagePlayer.timer = null;
+      if (!isCurrent()) return;
+      if (i >= lines.length) { finishPassagePlayback(!!sequence); return; }
+      app.modal.speaking = i;
+      setPassageHighlight(i);
+      const started = speech.speak(lines[i].en, {
+        onend: () => {
+          if (token !== passagePlayer.token || !isCurrent()) return;
+          if (sequence && i + 1 < lines.length) {
+            passagePlayer.timer = setTimeout(() => say(i + 1), 520);
+          } else {
+            finishPassagePlayback(!!sequence);
+          }
+        }
+      });
+      if (!started) finishPassagePlayback(true);
+    };
+    say(Math.max(0, Math.min(lines.length - 1, Number(startIndex) || 0)));
+  }
+
+  function renderPassageModal(m) {
+    const unit = UNIT_MAP[m.unitId];
+    const psg = unit && unit.passage;
+    if (!psg || !Array.isArray(psg.sentences) || !psg.sentences.length) return '';
+    const isDone = !!(state.units[unit.id] && state.units[unit.id].passageDone);
+    const mode = m.mode === 'done' ? 'done' : 'read';
+    const style = `--u-color:${unit.color};--u-dark:${unit.dark};--u-soft:${unit.soft};--u-border:${unit.border}`;
+    const head = `
+      <div class="modal-head dialogue-head passage-head">
+        <span class="unit-icon-wrap lg" aria-hidden="true"><span class="unit-icon">${unit.icon}</span></span>
+        <div>
+          <p class="dialogue-eyebrow">📖 ${esc(unit.name)} · 小语篇</p>
+          <h2 id="passage-modal-title">${esc(psg.title)}</h2>
+          <p class="modal-blurb">${esc(psg.zhTitle)} · ${psg.sentences.length} 句${isDone ? ' · <b class="dlg-done-tag">已读完 ✓</b>' : ''}</p>
+        </div>
+      </div>`;
+    let body = '';
+    if (mode === 'read') {
+      const q = psg.question;
+      const rows = psg.sentences.map((ln, i) => `
+        <button type="button" class="psg-line" data-action="passage-sentence" data-index="${i}" data-psentence="${i}" aria-label="听第 ${i + 1} 句：${esc(ln.en)}">
+          <span class="psg-no" aria-hidden="true">${i + 1}</span>
+          <span class="psg-text"><span class="psg-en">${esc(ln.en)}</span><span class="psg-zh">${esc(ln.zh)}</span></span>
+          <span class="psg-play" aria-hidden="true">🔊</span>
+        </button>`).join('');
+      const order = Array.isArray(m.optionOrder) && m.optionOrder.length === q.options.length
+        ? m.optionOrder : q.options.map((_, i) => i);
+      const wrong = Array.isArray(m.wrong) ? m.wrong : [];
+      const options = order.map((idx) => {
+        const opt = q.options[idx];
+        const bad = wrong.includes(idx);
+        return `
+          <button type="button" class="psg-opt ${bad ? 'is-wrong' : ''}" data-action="passage-option" data-index="${idx}"
+            ${bad ? 'disabled aria-disabled="true"' : ''} aria-label="${esc(opt.label)}，${esc(opt.zh)}">
+            <span class="psg-opt-emoji" aria-hidden="true">${esc(opt.emoji)}</span>
+            <span class="psg-opt-label">${esc(opt.label)}</span>
+            <span class="psg-opt-zh">${esc(opt.zh)}</span>
+            ${bad ? '<span class="psg-opt-mark" aria-hidden="true">↺</span>' : ''}
+          </button>`;
+      }).join('');
+      const feedback = m.feedback || '读完了吗？选一选，看看小脑袋记住了什么。';
+      body = `
+        <div class="passage-sheet">
+          <div class="psg-sheet-head"><span class="psg-tag">📖 读一读</span><small>点任意一句听发音</small></div>
+          <div class="psg-lines">${rows}</div>
+          <div class="passage-actions">
+            <button type="button" class="btn btn-ghost" data-action="passage-play-all" aria-label="连播全文"><span aria-hidden="true">▶</span> 连播全文</button>
+          </div>
+        </div>
+        <div class="psg-quiz">
+          <div class="psg-quiz-head"><span class="psg-quiz-badge">🧠 小问答</span><span class="psg-quiz-reward">${isDone ? '已经领过奖励，温故知新 ✨' : '首次答对 +2⭐'}</span></div>
+          <p class="psg-q"><strong>${esc(q.en)}</strong><span>${esc(q.zh)}</span></p>
+          <div class="psg-options" role="group" aria-label="小问答选项">${options}</div>
+          <p class="psg-feedback" role="status" aria-live="polite">${esc(feedback)}</p>
+        </div>
+        <p class="dialogue-tip">先一句一句听，也可以「连播全文」；遇到不会的词，猜一猜就好，答错再试一次没问题。</p>`;
+    } else {
+      const rw = m.reward || {};
+      const rewards = [
+        rw.first ? '<span class="done-reward is-star">⭐ +2 颗星</span>' : '<span class="done-reward is-soft">已经领过奖励，这次是温故知新 ✨</span>',
+        rw.goalBonus ? '<span class="done-reward is-goal">🎯 今日目标达成 +3⭐</span>' : ''
+      ].filter(Boolean).join('');
+      const newStickersHTML = Array.isArray(rw.newStickers) && rw.newStickers.length
+        ? `<div class="new-stickers"><p>🎉 新收集的贴纸</p><div class="new-sticker-list">${rw.newStickers.map((s) => `<span class="new-sticker"><span aria-hidden="true">${s.emoji}</span>${esc(s.name)}</span>`).join('')}</div></div>`
+        : '';
+      body = `
+        <div class="roleplay-done passage-done">
+          <span class="done-emoji" aria-hidden="true">📖</span>
+          <h2 class="done-title">${rw.first ? '小语篇读完啦，真棒！' : '又读了一遍，越来越熟练啦！'}</h2>
+          <p class="done-sub">你读懂了「${esc(psg.title)}」，还答对了小问答。${rw.first ? '故事里的英语已经装进小脑袋啦！' : '多读几遍，这些句子会越来越熟悉哦。'}</p>
+          <div class="done-rewards">${rewards}</div>
+          ${newStickersHTML}
+          <div class="dialogue-actions done-actions">
+            <button type="button" class="btn btn-ghost" data-action="passage-mode"><span aria-hidden="true">📖</span> 再读一遍</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-lg btn-block" data-action="close-modal">完成，回到读写乐园 →</button>
+        </div>`;
+    }
+    return `
+      <div class="modal-backdrop" data-backdrop="passage">
+        <div class="modal passage-modal" role="dialog" aria-modal="true" aria-labelledby="passage-modal-title" style="${style}">
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭小语篇">✕</button>
+          ${head}
+          ${body}
+        </div>
+      </div>`;
+  }
+
+  /* 第一次答对语篇小问答：+2⭐（不计入探险次数），并检查成长徽章 */
+  function completePassage(unitId) {
+    const unit = UNIT_MAP[unitId];
+    if (!unit || !unit.passage) return;
+    const us = state.units[unit.id];
+    const first = !us.passageDone;
+    let goalBonus = 0;
+    let newStickers = [];
+    if (first) {
+      us.passageDone = true;
+      us.lastPlayed = Date.now();
+      const day = ensureDaily();
+      state.stars += 2;
+      day.stars += 2;
+      const goalJustMet = markGoalIfNeeded();
+      goalBonus = goalJustMet ? 3 : 0;
+      newStickers = evaluateBonuses();
+      pruneDaily();
+      saveState();
+    }
+    stopPassagePlay();
+    app.modal = {
+      type: 'passage', unitId: unit.id, mode: 'done',
+      optionOrder: [], wrong: [], feedback: '', speaking: null, playing: false,
+      reward: { first, stars: first ? 2 : 0, goalBonus, newStickers }
+    };
+    if (first) render();
+    renderModal();
+    if (first) {
+      sfx.finish();
+      launchConfetti();
+    }
+  }
+
+  /* =====================================================
+     四线三格描红：Canvas 底色 + 浅粉示范字 + 覆盖度检测
+     ===================================================== */
+  const WRITE_W = 720;
+  const WRITE_H = 420;
+  const WRITE_CELL = 6;
+  const WRITE_LINES = [36, 148, 260, 372];
+  const WRITE_FONT = '"Comic Sans MS", "Chalkboard SE", "Segoe Print", "Trebuchet MS", "Arial Rounded MT Bold", sans-serif';
+  const WRITE_DESCENDERS = ['G', 'J', 'P', 'Q', 'Y'];
+  const WRITE_ASCENDERS = ['B', 'D', 'F', 'H', 'K', 'L', 'T'];
+
+  function writingBand(letter, caseKey) {
+    if (caseKey === 'upper') return [WRITE_LINES[0] + 8, WRITE_LINES[2] - 8];
+    const low = letter.toLowerCase();
+    if (low === 't') return [WRITE_LINES[0] + 48, WRITE_LINES[2] - 8];
+    if (low === 'i' || low === 'j') return [WRITE_LINES[0] + 20, WRITE_DESCENDERS.includes(letter) ? WRITE_LINES[3] - 8 : WRITE_LINES[2] - 8];
+    if (WRITE_DESCENDERS.includes(letter)) return [WRITE_LINES[1] + 8, WRITE_LINES[3] - 8];
+    if (WRITE_ASCENDERS.includes(letter)) return [WRITE_LINES[0] + 8, WRITE_LINES[2] - 8];
+    return [WRITE_LINES[1] + 8, WRITE_LINES[2] - 8];
+  }
+
+  function measureGlyph(ctx, ch, size) {
+    ctx.font = `900 ${size}px ${WRITE_FONT}`;
+    const m = ctx.measureText(ch);
+    return {
+      asc: m.actualBoundingBoxAscent || size * 0.72,
+      desc: m.actualBoundingBoxDescent || 0,
+      left: m.actualBoundingBoxLeft || size * 0.3,
+      right: m.actualBoundingBoxRight || size * 0.3
+    };
+  }
+
+  function writeCanvasPoint(event) {
+    const canvas = writingCtx.canvas;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: (event.clientX - rect.left) * WRITE_W / rect.width,
+      y: (event.clientY - rect.top) * WRITE_H / rect.height
+    };
+  }
+
+  function drawWritingFrame() {
+    const ctx = writingCtx.ctx;
+    const canvas = writingCtx.canvas;
+    if (!ctx || !canvas) return;
+    const dpr = writingCtx.dpr || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = '#FFFBF4';
+    ctx.fillRect(0, 0, WRITE_W, WRITE_H);
+    ctx.fillStyle = 'rgba(255, 242, 224, .36)';
+    ctx.fillRect(20, WRITE_LINES[1], WRITE_W - 40, WRITE_LINES[2] - WRITE_LINES[1]);
+
+    ctx.save();
+    ctx.strokeStyle = '#EFE3D3';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 8]);
+    ctx.beginPath();
+    ctx.moveTo(WRITE_W / 2, WRITE_LINES[0]);
+    ctx.lineTo(WRITE_W / 2, WRITE_LINES[3]);
+    ctx.stroke();
+    ctx.restore();
+
+    WRITE_LINES.forEach((y, i) => {
+      const outer = i === 0 || i === WRITE_LINES.length - 1;
+      ctx.save();
+      ctx.strokeStyle = outer ? '#C9B79F' : '#DECCB7';
+      ctx.lineWidth = outer ? 2 : 1.5;
+      if (!outer) ctx.setLineDash([9, 7]);
+      ctx.beginPath();
+      ctx.moveTo(20, y);
+      ctx.lineTo(WRITE_W - 20, y);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    ctx.fillStyle = '#B7AA97';
+    ctx.font = '600 13px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ['上格', '中格', '下格'].forEach((label, i) => {
+      ctx.fillText(label, WRITE_W - 26, (WRITE_LINES[i] + WRITE_LINES[i + 1]) / 2);
+    });
+
+    if (writingCtx.guide) ctx.drawImage(writingCtx.guide, 0, 0, WRITE_W, WRITE_H);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(91, 84, 232, .88)';
+    ctx.fillStyle = 'rgba(91, 84, 232, .88)';
+    ctx.lineWidth = 19;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    writingCtx.strokes.forEach((stroke) => {
+      if (!stroke.length) return;
+      ctx.beginPath();
+      ctx.moveTo(stroke[0].x, stroke[0].y);
+      if (stroke.length === 1) {
+        ctx.arc(stroke[0].x, stroke[0].y, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        for (let i = 1; i < stroke.length; i++) ctx.lineTo(stroke[i].x, stroke[i].y);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+  }
+
+  function markWritingCells(x, y) {
+    const mask = writingCtx.mask;
+    const hit = writingCtx.hit;
+    if (!mask || !hit) return;
+    const radius = 28;
+    const cols = Math.ceil(WRITE_W / WRITE_CELL);
+    const rows = Math.ceil(WRITE_H / WRITE_CELL);
+    const x0 = Math.max(0, Math.floor((x - radius) / WRITE_CELL));
+    const x1 = Math.min(cols - 1, Math.floor((x + radius) / WRITE_CELL));
+    const y0 = Math.max(0, Math.floor((y - radius) / WRITE_CELL));
+    const y1 = Math.min(rows - 1, Math.floor((y + radius) / WRITE_CELL));
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const dx = cx * WRITE_CELL + WRITE_CELL / 2 - x;
+        const dy = cy * WRITE_CELL + WRITE_CELL / 2 - y;
+        if (dx * dx + dy * dy > radius * radius) continue;
+        const idx = cy * cols + cx;
+        if (mask[idx] && !hit[idx]) {
+          hit[idx] = 1;
+          writingCtx.hitCount += 1;
+        }
+      }
+    }
+  }
+
+  function writingPercent() {
+    if (!writingCtx.targetCount) return 0;
+    return Math.min(100, Math.round(writingCtx.hitCount / writingCtx.targetCount * 100));
+  }
+
+  function updateWritingProgressUI() {
+    const root = $('#modal-root');
+    if (!root) return;
+    const pct = writingPercent();
+    const pctEl = root.querySelector('#writing-pct');
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    const bar = root.querySelector('#writing-meter-fill');
+    if (bar) bar.style.width = `${pct}%`;
+    const meter = root.querySelector('#writing-meter');
+    if (meter) meter.setAttribute('aria-valuenow', String(pct));
+    const hint = root.querySelector('#writing-hint');
+    if (hint && !writingCtx.completed) {
+      const pass = Math.round((WRITING_GUIDE_CFG.passRatio || 0.78) * 100);
+      hint.textContent = pct >= pass ? '描满啦，真棒！' : pct >= 30 ? '快满啦，沿着浅粉色的字母再走一走～' : '用手指沿着浅粉色的字母慢慢描一描吧！';
+    }
+    if (pct >= (WRITING_GUIDE_CFG.passRatio || 0.78) * 100 && !writingCtx.completed) {
+      writingCtx.completed = true;
+      completeWritingCase();
+    }
+  }
+
+  function completeWritingCase() {
+    const letter = writingCtx.letter;
+    const caseKey = writingCtx.caseKey;
+    if (!letter || !caseKey || !LETTERS_A_Z.includes(letter)) return;
+    const rec = state.writing[letter] ? { ...state.writing[letter] } : { upper: false, lower: false };
+    const wasBoth = rec.upper && rec.lower;
+    let first = false;
+    let newStickers = [];
+    let goalBonus = 0;
+    const rewardStars = Number(WRITING_GUIDE_CFG.rewardStars) || 1;
+    if (!rec[caseKey]) {
+      rec[caseKey] = true;
+      state.writing[letter] = rec;
+      if (!wasBoth && rec.upper && rec.lower) {
+        first = true;
+        const day = ensureDaily();
+        state.stars += rewardStars;
+        day.stars += rewardStars;
+        const goalJustMet = markGoalIfNeeded();
+        goalBonus = goalJustMet ? 3 : 0;
+        newStickers = evaluateBonuses();
+        pruneDaily();
+      }
+      saveState();
+      render();
+      if (first) { sfx.finish(); launchConfetti(); }
+      else sfx.correct();
+    }
+    const root = $('#modal-root');
+    if (!root) return;
+    const caseLabel = caseKey === 'upper' ? `大写 ${letter}` : `小写 ${letter.toLowerCase()}`;
+    const otherKey = caseKey === 'upper' ? 'lower' : 'upper';
+    const otherLetter = otherKey === 'upper' ? letter : letter.toLowerCase();
+    const otherDone = !!rec[otherKey];
+    const stickerHTML = newStickers.length
+      ? `<div class="new-stickers"><p>🎉 新收集的贴纸</p><div class="new-sticker-list">${newStickers.map((s) => `<span class="new-sticker"><span aria-hidden="true">${s.emoji}</span>${esc(s.name)}</span>`).join('')}</div></div>`
+      : '';
+    const nextIdx = (LETTERS_A_Z.indexOf(letter) + 1) % LETTERS_A_Z.length;
+    const nextLetter = LETTERS_A_Z[nextIdx];
+    let title;
+    let text;
+    let actionHTML;
+    if (first) {
+      title = `🎉 ${letter}${letter.toLowerCase()} 都写好啦！+${rewardStars}⭐`;
+      text = goalBonus ? `太厉害了，还顺带达成了今日目标 +3⭐！` : `大写和小写都描好了，四线三格写得真认真！`;
+      actionHTML = `<button type="button" class="btn btn-primary" data-action="writing-next-letter" data-letter="${nextLetter}"><span aria-hidden="true">➡️</span> 描下一个字母 ${nextLetter}${nextLetter.toLowerCase()}</button>`;
+    } else if (!otherDone) {
+      title = `🎉 ${caseLabel} 描好啦！`;
+      text = `再描${otherKey === 'upper' ? '大写' : '小写'} ${otherLetter}，这个字母就全部完成啦！`;
+      actionHTML = `<button type="button" class="btn btn-primary" data-action="writing-case" data-case="${otherKey}"><span aria-hidden="true">✍️</span> 接着描${otherKey === 'upper' ? '大写' : '小写'} ${otherLetter}</button>`;
+    } else {
+      title = `✨ ${caseLabel} 又描了一遍，真熟练！`;
+      text = `字母 ${letter}${letter.toLowerCase()} 早就写好啦，要不要试试下一个？`;
+      actionHTML = `<button type="button" class="btn btn-primary" data-action="writing-next-letter" data-letter="${nextLetter}"><span aria-hidden="true">➡️</span> 描下一个字母 ${nextLetter}${nextLetter.toLowerCase()}</button>`;
+    }
+    const banner = root.querySelector('#writing-done-banner');
+    if (banner) {
+      banner.classList.add('is-visible');
+      banner.innerHTML = `
+        <strong class="wbd-title">${esc(title)}</strong>
+        <p class="wbd-text">${esc(text)}</p>
+        ${stickerHTML}
+        <div class="wbd-actions">${actionHTML}<button type="button" class="btn btn-ghost" data-action="close-modal">回到读写乐园</button></div>`;
+    }
+    const hint = root.querySelector('#writing-hint');
+    if (hint) hint.textContent = '🎉 这个字母描好啦！';
+    ['upper', 'lower'].forEach((key) => {
+      const tab = root.querySelector(`.writing-tab[data-case="${key}"]`);
+      const stateEl = root.querySelector(`#writing-tab-${key}-state`);
+      if (tab) tab.classList.toggle('is-done', !!rec[key]);
+      if (stateEl) stateEl.textContent = rec[key] ? '✓' : '';
+    });
+  }
+
+  function initWritingCanvas() {
+    const canvas = $('#writing-canvas');
+    const m = app.modal;
+    if (!canvas || !m || m.type !== 'writing') return;
+    const letter = String(m.letter || '').toUpperCase();
+    const caseKey = m.caseKey === 'lower' ? 'lower' : 'upper';
+    if (!LETTERS_A_Z.includes(letter)) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = WRITE_W * dpr;
+    canvas.height = WRITE_H * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    writingCtx.active = true;
+    writingCtx.letter = letter;
+    writingCtx.caseKey = caseKey;
+    writingCtx.canvas = canvas;
+    writingCtx.ctx = ctx;
+    writingCtx.dpr = dpr;
+    writingCtx.strokes = [];
+    writingCtx.last = null;
+    writingCtx.drawing = false;
+    writingCtx.completed = false;
+    writingCtx.hitCount = 0;
+
+    const ch = caseKey === 'upper' ? letter : letter.toLowerCase();
+    const band = writingBand(letter, caseKey);
+    const targetH = band[1] - band[0];
+    const guide = document.createElement('canvas');
+    guide.width = WRITE_W;
+    guide.height = WRITE_H;
+    const gctx = guide.getContext('2d');
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = WRITE_W;
+    maskCanvas.height = WRITE_H;
+    const mctx = maskCanvas.getContext('2d', { willReadFrequently: true });
+
+    const ref = measureGlyph(gctx, ch, 100);
+    const refH = Math.max(20, ref.asc + ref.desc);
+    const size = Math.max(60, Math.min(340, 100 * targetH / refH));
+    const met = measureGlyph(gctx, ch, size);
+    const baseline = band[0] + met.asc;
+    const centerX = WRITE_W / 2 + (met.left - met.right) / 2;
+
+    gctx.font = `900 ${size}px ${WRITE_FONT}`;
+    gctx.textAlign = 'center';
+    gctx.textBaseline = 'alphabetic';
+    gctx.fillStyle = 'rgba(244, 176, 202, .72)';
+    gctx.fillText(ch, centerX, baseline);
+    writingCtx.guide = guide;
+
+    mctx.font = `900 ${size}px ${WRITE_FONT}`;
+    mctx.textAlign = 'center';
+    mctx.textBaseline = 'alphabetic';
+    mctx.fillStyle = '#000';
+    mctx.fillText(ch, centerX, baseline);
+    let data;
+    try { data = mctx.getImageData(0, 0, WRITE_W, WRITE_H).data; }
+    catch (err) { data = null; }
+    const cols = Math.ceil(WRITE_W / WRITE_CELL);
+    const rows = Math.ceil(WRITE_H / WRITE_CELL);
+    const mask = new Uint8Array(cols * rows);
+    let targetCount = 0;
+    if (data) {
+      for (let cy = 0; cy < rows; cy++) {
+        for (let cx = 0; cx < cols; cx++) {
+          const px = Math.min(WRITE_W - 1, cx * WRITE_CELL + (WRITE_CELL >> 1));
+          const py = Math.min(WRITE_H - 1, cy * WRITE_CELL + (WRITE_CELL >> 1));
+          if (data[(py * WRITE_W + px) * 4 + 3] > 90) {
+            mask[cy * cols + cx] = 1;
+            targetCount += 1;
+          }
+        }
+      }
+    }
+    writingCtx.mask = mask;
+    writingCtx.hit = new Uint8Array(cols * rows);
+    writingCtx.targetCount = targetCount;
+    canvas.addEventListener('pointerdown', startWritingStroke);
+    canvas.addEventListener('pointermove', moveWritingStroke);
+    canvas.addEventListener('pointerup', endWritingStroke);
+    canvas.addEventListener('pointercancel', endWritingStroke);
+    drawWritingFrame();
+    updateWritingProgressUI();
+  }
+
+  function startWritingStroke(event) {
+    if (!writingCtx.active || !writingCtx.canvas) return;
+    if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return;
+    const pt = writeCanvasPoint(event);
+    if (!pt) return;
+    event.preventDefault();
+    try { writingCtx.canvas.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+    writingCtx.drawing = true;
+    writingCtx.last = pt;
+    writingCtx.strokes.push([pt]);
+    markWritingCells(pt.x, pt.y);
+    drawWritingFrame();
+    updateWritingProgressUI();
+  }
+
+  function moveWritingStroke(event) {
+    if (!writingCtx.active || !writingCtx.drawing || !writingCtx.canvas) return;
+    const pt = writeCanvasPoint(event);
+    if (!pt) return;
+    event.preventDefault();
+    const prev = writingCtx.last || pt;
+    const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+    const steps = Math.max(1, Math.ceil(dist / 5));
+    const stroke = writingCtx.strokes[writingCtx.strokes.length - 1];
+    for (let i = 1; i <= steps; i++) {
+      const x = prev.x + (pt.x - prev.x) * i / steps;
+      const y = prev.y + (pt.y - prev.y) * i / steps;
+      markWritingCells(x, y);
+      if (stroke) stroke.push({ x, y });
+    }
+    writingCtx.last = pt;
+    drawWritingFrame();
+    updateWritingProgressUI();
+  }
+
+  function endWritingStroke(event) {
+    if (!writingCtx.drawing) return;
+    writingCtx.drawing = false;
+    writingCtx.last = null;
+    if (event && writingCtx.canvas) {
+      try { writingCtx.canvas.releasePointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function stopWritingSession() {
+    writingCtx.active = false;
+    writingCtx.canvas = null;
+    writingCtx.ctx = null;
+    writingCtx.drawing = false;
+    writingCtx.last = null;
+  }
+
+  function renderWritingModal(m) {
+    const letter = String(m.letter || '').toUpperCase();
+    if (!LETTERS_A_Z.includes(letter)) return '';
+    const caseKey = m.caseKey === 'lower' ? 'lower' : 'upper';
+    const rec = writingRecord(letter);
+    const idx = LETTERS_A_Z.indexOf(letter);
+    const theme = WRITING_COLORS[idx % WRITING_COLORS.length];
+    const style = `--u-color:${theme.color};--u-dark:${theme.dark};--u-soft:${theme.soft};--u-border:${theme.color}44`;
+    const ch = caseKey === 'upper' ? letter : letter.toLowerCase();
+    const caseName = caseKey === 'upper' ? '大写' : '小写';
+    return `
+      <div class="modal-backdrop" data-backdrop="writing">
+        <div class="modal writing-modal" role="dialog" aria-modal="true" aria-labelledby="writing-modal-title" style="${style}">
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭描红">✕</button>
+          <div class="modal-head dialogue-head writing-head">
+            <span class="unit-icon-wrap lg" aria-hidden="true"><span class="wc-head-letter">${letter}${letter.toLowerCase()}</span></span>
+            <div>
+              <p class="dialogue-eyebrow">✍️ 四线三格描红</p>
+              <h2 id="writing-modal-title">描一描 ${letter}${letter.toLowerCase()}</h2>
+              <p class="modal-blurb">先描大写 ${letter}，再描小写 ${letter.toLowerCase()} · ${rec.upper && rec.lower ? '已写好 ✓' : '写歪也没关系，慢慢来'}</p>
+            </div>
+          </div>
+          <div class="writing-tabs" role="group" aria-label="选择大写或小写">
+            <button type="button" class="writing-tab ${caseKey === 'upper' ? 'is-active' : ''} ${rec.upper ? 'is-done' : ''}" data-action="writing-case" data-case="upper" aria-pressed="${caseKey === 'upper'}">
+              <span>大写 ${letter}</span><em id="writing-tab-upper-state">${rec.upper ? '✓' : ''}</em>
+            </button>
+            <button type="button" class="writing-tab ${caseKey === 'lower' ? 'is-active' : ''} ${rec.lower ? 'is-done' : ''}" data-action="writing-case" data-case="lower" aria-pressed="${caseKey === 'lower'}">
+              <span>小写 ${letter.toLowerCase()}</span><em id="writing-tab-lower-state">${rec.lower ? '✓' : ''}</em>
+            </button>
+          </div>
+          <div class="writing-caption">
+            <span class="wc-caption-tag">🖍️ 当前：${caseName} ${ch}</span>
+            <span id="writing-pct" class="wc-pct">0%</span>
+          </div>
+          <div class="writing-canvas-wrap">
+            <canvas id="writing-canvas" class="writing-canvas" aria-label="四线三格 ${caseName}字母 ${ch} 描红区，可用手指或鼠标沿着浅粉色字母书写"></canvas>
+          </div>
+          <div id="writing-meter" class="writing-meter" role="progressbar" aria-label="描红进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="writing-meter-fill"></span></div>
+          <p id="writing-hint" class="writing-hint" role="status" aria-live="polite">用手指沿着浅粉色的字母慢慢描一描吧！</p>
+          <div id="writing-done-banner" class="writing-done-banner" aria-live="polite"></div>
+          <div class="dialogue-actions writing-actions">
+            <button type="button" class="btn btn-ghost" data-action="writing-clear"><span aria-hidden="true">🧽</span> 重新描</button>
+            <button type="button" class="btn btn-ghost" data-action="speak-writing-letter"><span aria-hidden="true">🔊</span> 听字母</button>
+            <button type="button" class="btn btn-primary btn-lg" data-action="writing-done"><span aria-hidden="true">✅</span> 我描好啦</button>
+          </div>
+          <p class="dialogue-tip">沿着浅粉色字母描满就会自动完成；也可以描了几笔后点「我描好啦」。大小写都描好，第一次 +1⭐。</p>
+        </div>
+      </div>`;
+  }
+
   function renderModal() {
     const root = $('#modal-root');
     if (!root) return;
@@ -1327,6 +2163,8 @@
     let html = '';
     if (m && m.type === 'unit') html = renderUnitModal(m.unitId);
     else if (m && m.type === 'dialogue') html = renderDialogueModal(m);
+    else if (m && m.type === 'passage') html = renderPassageModal(m);
+    else if (m && m.type === 'writing') html = renderWritingModal(m);
     else if (m && m.type === 'confirm-exit') html = renderConfirmExit();
     else if (m && m.type === 'confirm-reset') html = renderConfirmReset();
     root.innerHTML = html;
@@ -1336,22 +2174,27 @@
       if (focusEl) {
         try { focusEl.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
       }
+      if (m && m.type === 'writing') initWritingCanvas();
     }
   }
 
   function openModal(modal) {
     stopDialoguePlay();
+    stopPassagePlay();
+    stopWritingSession();
     app.modal = modal;
     renderModal();
   }
 
   function closeModal() {
     if (!app.modal) return;
-    const wasDialogue = app.modal.type === 'dialogue';
+    const wasReading = app.modal.type === 'dialogue' || app.modal.type === 'passage' || app.modal.type === 'writing';
     stopDialoguePlay();
+    stopPassagePlay();
+    stopWritingSession();
     app.modal = null;
     renderModal();
-    if (wasDialogue) render();
+    if (wasReading) render();
   }
 
   /* =====================================================
@@ -2033,6 +2876,8 @@
     if (!unit || !stage) { navigate('home'); return; }
     clearConfetti();
     stopDialoguePlay();
+    stopPassagePlay();
+    stopWritingSession();
     cleanupLesson();
     app.modal = null;
     renderModal();
@@ -2417,6 +3262,8 @@
     const keepName = state.childName;
     const keepSettings = { ...state.settings };
     stopDialoguePlay();
+    stopPassagePlay();
+    stopWritingSession();
     cleanupLesson();
     state = defaultState();
     state.childName = keepName;
@@ -2437,6 +3284,7 @@
     if (!root) return;
     let html = '';
     if (app.view === 'lesson' && app.lesson) html = renderLesson();
+    else if (app.view === 'readwrite') html = renderReadWrite();
     else if (app.view === 'stickers') html = renderStickers();
     else if (app.view === 'parent') html = renderParent();
     else html = renderHome();
@@ -2445,9 +3293,11 @@
   }
 
   function navigate(view) {
-    if (!['home', 'stickers', 'parent'].includes(view)) view = 'home';
+    if (!['home', 'readwrite', 'stickers', 'parent'].includes(view)) view = 'home';
     clearConfetti();
     stopDialoguePlay();
+    stopPassagePlay();
+    stopWritingSession();
     cleanupLesson();
     app.modal = null;
     app.view = view;
@@ -2462,7 +3312,8 @@
 
   function handleAction(action, el) {
     const quiet = action === 'listen-answer' || action === 'match-word' || action === 'match-pic' || action === 'speak-mic' || action === 'replay-audio' || action === 'speak-current' || action === 'speak-sentence' || action === 'speak-example'
-      || action === 'speak-slow' || action === 'dialogue-line' || action === 'dialogue-step-line' || action === 'dialogue-play-all' || action === 'dialogue-mode' || action === 'dialogue-prev' || action === 'dialogue-next';
+      || action === 'speak-slow' || action === 'dialogue-line' || action === 'dialogue-step-line' || action === 'dialogue-play-all' || action === 'dialogue-mode' || action === 'dialogue-prev' || action === 'dialogue-next'
+      || action === 'passage-sentence' || action === 'passage-play-all' || action === 'speak-writing-letter';
     if (!quiet) sfx.click();
     switch (action) {
       case 'nav': navigate(el.dataset.view); break;
@@ -2554,6 +3405,128 @@
         m.playing = false;
         renderModal();
         if (lines[cur + 1].who === 'bobo') speakDialogueAt(unit.id, cur + 1, false);
+        break;
+      }
+      case 'nav-readwrite': {
+        app.rwTab = el.dataset.tab === 'write' ? 'write' : 'read';
+        navigate('readwrite');
+        break;
+      }
+      case 'rw-tab': {
+        app.rwTab = el.dataset.tab === 'write' ? 'write' : 'read';
+        render();
+        scrollLessonTop();
+        break;
+      }
+      case 'open-passage': {
+        const unit = UNIT_MAP[el.dataset.unit];
+        if (!unit || !unit.passage) break;
+        openModal({
+          type: 'passage', unitId: unit.id, mode: 'read',
+          optionOrder: shuffle(unit.passage.question.options.map((_, i) => i)),
+          wrong: [], feedback: '', speaking: null, playing: false, reward: null
+        });
+        break;
+      }
+      case 'passage-mode': {
+        const m = app.modal;
+        const unit = m && m.type === 'passage' ? UNIT_MAP[m.unitId] : null;
+        if (!unit || !unit.passage) break;
+        stopPassagePlay();
+        m.mode = 'read';
+        m.optionOrder = shuffle(unit.passage.question.options.map((_, i) => i));
+        m.wrong = [];
+        m.feedback = '';
+        m.speaking = null;
+        m.playing = false;
+        renderModal();
+        break;
+      }
+      case 'passage-sentence': {
+        const m = app.modal;
+        if (!m || m.type !== 'passage' || m.mode !== 'read') break;
+        const i = Number(el.dataset.index);
+        if (!Number.isInteger(i) || i < 0) break;
+        stopPassagePlay();
+        speakPassageAt(m.unitId, i, false);
+        break;
+      }
+      case 'passage-play-all': {
+        const m = app.modal;
+        if (!m || m.type !== 'passage' || m.mode !== 'read') break;
+        if (m.playing) {
+          stopPassagePlay();
+          break;
+        }
+        m.playing = true;
+        syncPassagePlayButton();
+        speakPassageAt(m.unitId, 0, true);
+        break;
+      }
+      case 'passage-option': {
+        const m = app.modal;
+        if (!m || m.type !== 'passage' || m.mode !== 'read') break;
+        const unit = UNIT_MAP[m.unitId];
+        const q = unit && unit.passage && unit.passage.question;
+        if (!q) break;
+        const idx = Number(el.dataset.index);
+        const opt = q.options[idx];
+        if (!opt) break;
+        stopPassagePlay();
+        if (opt.correct) {
+          completePassage(unit.id);
+        } else {
+          sfx.wrong();
+          if (!Array.isArray(m.wrong)) m.wrong = [];
+          if (!m.wrong.includes(idx)) m.wrong.push(idx);
+          m.feedback = Number.isInteger(q.hint)
+            ? `别急，再听一听第 ${q.hint + 1} 句，答案就藏在里面哦～`
+            : '再读一读、听一听，换一个试试吧～';
+          renderModal();
+        }
+        break;
+      }
+      case 'open-writing': {
+        const letter = String(el.dataset.letter || '').toUpperCase();
+        if (!LETTERS_A_Z.includes(letter)) break;
+        openModal({ type: 'writing', letter, caseKey: 'upper' });
+        break;
+      }
+      case 'writing-case': {
+        const m = app.modal;
+        if (!m || m.type !== 'writing') break;
+        m.caseKey = el.dataset.case === 'lower' ? 'lower' : 'upper';
+        renderModal();
+        break;
+      }
+      case 'writing-clear': {
+        const m = app.modal;
+        if (!m || m.type !== 'writing') break;
+        initWritingCanvas();
+        break;
+      }
+      case 'writing-done': {
+        const m = app.modal;
+        if (!m || m.type !== 'writing' || !writingCtx.active || writingCtx.completed) break;
+        const pct = writingPercent();
+        if (pct >= 45) {
+          writingCtx.completed = true;
+          completeWritingCase();
+        } else {
+          const hint = $('#writing-hint');
+          if (hint) hint.textContent = '再多沿浅粉色字母描几笔，描到一半以上就能点「我描好啦」咯～';
+        }
+        break;
+      }
+      case 'writing-next-letter': {
+        const letter = String(el.dataset.letter || '').toUpperCase();
+        if (!LETTERS_A_Z.includes(letter)) break;
+        openModal({ type: 'writing', letter, caseKey: 'upper' });
+        break;
+      }
+      case 'speak-writing-letter': {
+        const m = app.modal;
+        if (m && m.type === 'writing') speech.speak(String(m.letter || 'A'));
         break;
       }
       case 'exit-lesson':

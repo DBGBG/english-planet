@@ -6,6 +6,341 @@
  * 每颗星球都配有一段功能句 / 小对话，可以听读，也可以分角色演一演。
  * 发音由浏览器语音合成实时朗读，不需要任何外部音频文件。
  */
+/* =========================================================
+   语篇阅读：17 颗星球各有一篇小语篇 + 一个小问答
+   每篇 4–6 句，点任意一句都能听发音；答对小问答即完成阅读。
+   ========================================================= */
+const PASSAGES = {
+  'letters-ag': {
+    title: 'My Letter Book', zhTitle: '我的字母书',
+    sentences: [
+      { en: 'A is for apple. An apple is red.', zh: 'A 代表 apple（苹果）。苹果是红色的。' },
+      { en: 'B is for bag. I have a blue bag.', zh: 'B 代表 bag（书包）。我有一个蓝色的书包。' },
+      { en: 'C is for cat. The cat is cute.', zh: 'C 代表 cat（猫）。这只猫很可爱。' },
+      { en: 'D is for dog. The dog can run.', zh: 'D 代表 dog（狗）。这只狗会跑。' },
+      { en: 'E, F, G! I can say A to G!', zh: 'E、F、G！我会从 A 说到 G 啦！' }
+    ],
+    question: {
+      en: 'Which letter is for apple?', zh: '哪个字母代表苹果？', hint: 0,
+      options: [
+        { emoji: '🍎', label: 'A', zh: 'apple 苹果', correct: true },
+        { emoji: '🎒', label: 'B', zh: 'bag 书包', correct: false },
+        { emoji: '🐱', label: 'C', zh: 'cat 猫', correct: false }
+      ],
+      explain: 'A is for apple. 苹果是 apple，所以选 A。'
+    }
+  },
+  'letters-hn': {
+    title: 'My Letter Hat', zhTitle: '我的字母帽',
+    sentences: [
+      { en: 'Look at my letter book! H is for hat.', zh: '看我的字母书！H 代表 hat（帽子）。' },
+      { en: 'I have a red hat. I like my hat.', zh: '我有一顶红帽子。我很喜欢我的帽子。' },
+      { en: 'I is for ice cream. J is for juice.', zh: 'I 代表 ice cream（冰淇淋）。J 代表 juice（果汁）。' },
+      { en: 'K is for kite. L is for lion.', zh: 'K 代表 kite（风筝）。L 代表 lion（狮子）。' },
+      { en: 'M is for mom. N is for nose. H to N is fun!', zh: 'M 代表 mom（妈妈）。N 代表 nose（鼻子）。H 到 N 真好玩！' }
+    ],
+    question: {
+      en: 'What is H for?', zh: 'H 代表什么？', hint: 0,
+      options: [
+        { emoji: '🎩', label: 'hat', zh: '帽子', correct: true },
+        { emoji: '🧃', label: 'juice', zh: '果汁', correct: false },
+        { emoji: '🪁', label: 'kite', zh: '风筝', correct: false }
+      ],
+      explain: 'H is for hat. 帽子是 hat，所以选 hat。'
+    }
+  },
+  'letters-ot': {
+    title: 'Letters in the Sky', zhTitle: '天空里的字母',
+    sentences: [
+      { en: 'Look up! I see O, P, Q, R, S, T.', zh: '抬头看！我看见 O、P、Q、R、S、T。' },
+      { en: 'O is for orange. The orange is sweet.', zh: 'O 代表 orange（橙子）。橙子甜甜的。' },
+      { en: 'P is for panda. The panda is black and white.', zh: 'P 代表 panda（熊猫）。熊猫是黑白相间的。' },
+      { en: 'Q is for queen. R is for rabbit.', zh: 'Q 代表 queen（女王）。R 代表 rabbit（兔子）。' },
+      { en: 'S is for sun. T is for tiger. I know O to T!', zh: 'S 代表 sun（太阳）。T 代表 tiger（老虎）。我认识 O 到 T 啦！' }
+    ],
+    question: {
+      en: 'What is P for?', zh: 'P 代表什么？', hint: 2,
+      options: [
+        { emoji: '🍊', label: 'orange', zh: '橙子', correct: false },
+        { emoji: '🐼', label: 'panda', zh: '熊猫', correct: true },
+        { emoji: '☀️', label: 'sun', zh: '太阳', correct: false }
+      ],
+      explain: 'P is for panda. 熊猫是 panda，所以选 panda。'
+    }
+  },
+  'letters-uz': {
+    title: 'The Letter Game', zhTitle: '字母游戏',
+    sentences: [
+      { en: "Let's play a letter game!", zh: '我们来玩字母游戏吧！' },
+      { en: 'U is for umbrella. V is for van.', zh: 'U 代表 umbrella（雨伞）。V 代表 van（小货车）。' },
+      { en: 'W is for watermelon. I like watermelon!', zh: 'W 代表 watermelon（西瓜）。我喜欢吃西瓜！' },
+      { en: 'X is for box. Y is for yellow. Z is for zoo.', zh: 'X 代表 box（盒子）。Y 代表 yellow（黄色）。Z 代表 zoo（动物园）。' },
+      { en: 'U, V, W, X, Y, Z! I can say all 26 letters!', zh: 'U、V、W、X、Y、Z！我会说全部 26 个字母啦！' }
+    ],
+    question: {
+      en: 'What is W for?', zh: 'W 代表什么？', hint: 2,
+      options: [
+        { emoji: '☂️', label: 'umbrella', zh: '雨伞', correct: false },
+        { emoji: '🚐', label: 'van', zh: '小货车', correct: false },
+        { emoji: '🍉', label: 'watermelon', zh: '西瓜', correct: true }
+      ],
+      explain: 'W is for watermelon. 西瓜是 watermelon，所以选 watermelon。'
+    }
+  },
+  'phonics-a': {
+    title: "The Cat's Bag", zhTitle: '小猫的书包',
+    sentences: [
+      { en: 'Look at the cat. The cat has a red hat.', zh: '看这只猫。小猫有一顶红帽子。' },
+      { en: 'The cat has a big bag. A map is in the bag.', zh: '小猫有一个大书包。书包里有一张地图。' },
+      { en: 'Look! A rat is on the map.', zh: '瞧！一只老鼠在地图上。' },
+      { en: 'The cat has a cap and a fan.', zh: '小猫还有一顶便帽和一把扇子。' },
+      { en: 'The bat and the rat run! Ha ha!', zh: '蝙蝠和老鼠跑起来啦！哈哈！' }
+    ],
+    question: {
+      en: "What is in the cat's bag?", zh: '小猫的书包里有什么？', hint: 1,
+      options: [
+        { emoji: '🗺️', label: 'a map', zh: '一张地图', correct: true },
+        { emoji: '🎩', label: 'a hat', zh: '一顶帽子', correct: false },
+        { emoji: '🪭', label: 'a fan', zh: '一把扇子', correct: false }
+      ],
+      explain: 'A map is in the bag. 地图在书包里，所以选 a map。'
+    }
+  },
+  'phonics-e': {
+    title: 'Ten Eggs', zhTitle: '十个鸡蛋',
+    sentences: [
+      { en: 'Look at the red hen. She has ten eggs.', zh: '看这只红色的母鸡。它有十个鸡蛋。' },
+      { en: 'The eggs are in a net. Ten eggs in the net!', zh: '鸡蛋在网里。网里有十个鸡蛋！' },
+      { en: 'The hen has a pen and a red bed.', zh: '母鸡有一支钢笔和一张红色的小床。' },
+      { en: 'Look at the jet! The jet is red.', zh: '看那架喷气式飞机！飞机是红色的。' },
+      { en: 'The hen is on one leg. What a busy hen!', zh: '母鸡单腿站着。真是一只忙碌的母鸡！' }
+    ],
+    question: {
+      en: 'How many eggs does the hen have?', zh: '母鸡有几个鸡蛋？', hint: 0,
+      options: [
+        { emoji: '🥚', label: 'ten  (10)', zh: '十个', correct: true },
+        { emoji: '3️⃣', label: 'three  (3)', zh: '三个', correct: false },
+        { emoji: '6️⃣', label: 'six  (6)', zh: '六个', correct: false }
+      ],
+      explain: 'She has ten eggs. 母鸡有十个鸡蛋，所以选 ten。'
+    }
+  },
+  'phonics-i': {
+    title: 'A Big Pig', zhTitle: '一只大小猪',
+    sentences: [
+      { en: 'Look! I am a kid. I have a big pig.', zh: '看！我是个小孩。我有一只大小猪。' },
+      { en: 'The pig is pink. The pig has a pink lip.', zh: '小猪是粉色的。小猪有粉色的嘴唇。' },
+      { en: 'I have six pins. The pins are in the bin.', zh: '我有六个图钉。图钉在垃圾桶里。' },
+      { en: 'The kid and the pig dig, dig, dig.', zh: '小孩和小猪挖呀挖、挖呀挖。' },
+      { en: 'The kid can fix the bin. The pig can help!', zh: '小孩会修垃圾桶。小猪也来帮忙！' }
+    ],
+    question: {
+      en: 'How many pins does the kid have?', zh: '小孩有几个图钉？', hint: 2,
+      options: [
+        { emoji: '2️⃣', label: 'two  (2)', zh: '两个', correct: false },
+        { emoji: '6️⃣', label: 'six  (6)', zh: '六个', correct: true },
+        { emoji: '🔟', label: 'ten  (10)', zh: '十个', correct: false }
+      ],
+      explain: 'I have six pins. 小孩有六个图钉，所以选 six。'
+    }
+  },
+  'phonics-o': {
+    title: 'The Fox and the Dog', zhTitle: '狐狸和小狗',
+    sentences: [
+      { en: 'Look! A fox and a dog sit on a log.', zh: '看！一只狐狸和一只小狗坐在木头上。' },
+      { en: 'The fox has a box. The dog has a mop.', zh: '狐狸有一个盒子。小狗有一把拖把。' },
+      { en: 'It is hot. A pot is on the log.', zh: '天气很热。木头上有一口锅。' },
+      { en: 'The fox hops in the box. Hop, hop, hop!', zh: '狐狸在盒子里跳。跳、跳、跳！' },
+      { en: 'The dog mops the top of the log. What fun!', zh: '小狗拖着木头的上面。真好玩！' }
+    ],
+    question: {
+      en: 'Who has a box?', zh: '谁有一个盒子？', hint: 1,
+      options: [
+        { emoji: '🦊', label: 'the fox', zh: '狐狸', correct: true },
+        { emoji: '🐶', label: 'the dog', zh: '小狗', correct: false },
+        { emoji: '🐱', label: 'the cat', zh: '小猫', correct: false }
+      ],
+      explain: 'The fox has a box. 盒子在狐狸那里，所以选 the fox。'
+    }
+  },
+  'phonics-u': {
+    title: 'Fun in the Sun', zhTitle: '太阳下的乐趣',
+    sentences: [
+      { en: 'Look at the sun. The sun is up!', zh: '看太阳。太阳升起来啦！' },
+      { en: 'A big bus is on the road. A bug is on the bus.', zh: '一辆大公交车在路上。一只小虫在公交车上。' },
+      { en: 'The bug has a cup. A nut is in the cup.', zh: '小虫有一个杯子。杯子里有一颗坚果。' },
+      { en: 'Run, bug, run! Run in the sun!', zh: '跑呀，小虫，跑！在太阳下跑！' },
+      { en: 'Give a big hug. What fun!', zh: '给一个大大的拥抱。真开心！' }
+    ],
+    question: {
+      en: 'What is on the bus?', zh: '公交车上有什么？', hint: 1,
+      options: [
+        { emoji: '🐶', label: 'a dog', zh: '小狗', correct: false },
+        { emoji: '🐛', label: 'a bug', zh: '小虫', correct: true },
+        { emoji: '🥤', label: 'a cup', zh: '杯子', correct: false }
+      ],
+      explain: 'A bug is on the bus. 公交车上有一只小虫，所以选 a bug。'
+    }
+  },
+  colors: {
+    title: 'My Rainbow', zhTitle: '我的彩虹画',
+    sentences: [
+      { en: 'Look at my picture. I can draw a rainbow!', zh: '看我的画。我会画一道彩虹！' },
+      { en: 'Red, orange, yellow, green, blue, purple and pink.', zh: '红色、橙色、黄色、绿色、蓝色、紫色和粉色。' },
+      { en: 'I see a yellow sun and a blue sky.', zh: '我看见黄色的太阳和蓝色的天空。' },
+      { en: 'The grass is green. The flower is pink.', zh: '小草是绿色的。花是粉色的。' },
+      { en: 'Look at the little brown dog. I love my rainbow!', zh: '看那只棕色的小狗。我好喜欢我的彩虹画！' }
+    ],
+    question: {
+      en: 'What color is the sun?', zh: '画里的太阳是什么颜色？', hint: 2,
+      options: [
+        { emoji: '🟡', label: 'yellow', zh: '黄色', correct: true },
+        { emoji: '🔵', label: 'blue', zh: '蓝色', correct: false },
+        { emoji: '🟢', label: 'green', zh: '绿色', correct: false }
+      ],
+      explain: 'I see a yellow sun. 太阳是黄色的，所以选 yellow。'
+    }
+  },
+  animals: {
+    title: 'At the Zoo', zhTitle: '逛动物园',
+    sentences: [
+      { en: 'Today I go to the zoo. I see many animals!', zh: '今天我去动物园。我看见好多动物！' },
+      { en: 'Look! A panda and a monkey. The monkey is funny.', zh: '看！一只熊猫和一只猴子。猴子很滑稽。' },
+      { en: 'I see an elephant. It is big!', zh: '我看见一头大象。它好大呀！' },
+      { en: 'A bird is in the tree. A fish is in the water.', zh: '小鸟在树上。小鱼在水里。' },
+      { en: 'A white rabbit hops by. I love the panda best!', zh: '一只白兔子跳过去。我最喜欢熊猫！' }
+    ],
+    question: {
+      en: 'Which animal is big?', zh: '哪一种动物很大？', hint: 2,
+      options: [
+        { emoji: '🐦', label: 'bird', zh: '小鸟', correct: false },
+        { emoji: '🐘', label: 'elephant', zh: '大象', correct: true },
+        { emoji: '🐟', label: 'fish', zh: '小鱼', correct: false }
+      ],
+      explain: 'The elephant is big. 大象很大，所以选 elephant。'
+    }
+  },
+  fruits: {
+    title: 'Fruit on the Table', zhTitle: '桌上的水果',
+    sentences: [
+      { en: 'Look at the fruit on the table!', zh: '看桌上的水果！' },
+      { en: 'I have an apple and a banana. The banana is yellow.', zh: '我有一个苹果和一根香蕉。香蕉是黄色的。' },
+      { en: 'My sister likes strawberries. They are red and sweet.', zh: '我的姐姐喜欢草莓。草莓又红又甜。' },
+      { en: 'My dad likes watermelon. It is big and green.', zh: '我的爸爸喜欢西瓜。西瓜又大又绿。' },
+      { en: 'I like grapes and peaches. Fruit is good for us!', zh: '我喜欢葡萄和桃子。水果对身体好！' }
+    ],
+    question: {
+      en: 'What does my sister like?', zh: '我的姐姐喜欢什么水果？', hint: 2,
+      options: [
+        { emoji: '🍓', label: 'strawberries', zh: '草莓', correct: true },
+        { emoji: '🍉', label: 'watermelon', zh: '西瓜', correct: false },
+        { emoji: '🍇', label: 'grapes', zh: '葡萄', correct: false }
+      ],
+      explain: 'My sister likes strawberries. 姐姐喜欢草莓，所以选 strawberries。'
+    }
+  },
+  numbers: {
+    title: 'Counting Stars', zhTitle: '数星星',
+    sentences: [
+      { en: 'It is night. Look at the sky!', zh: '天黑了。看天空！' },
+      { en: 'I can see one, two, three stars.', zh: '我能看见一颗、两颗、三颗星星。' },
+      { en: 'Now I see four, five, six stars.', zh: '现在我又看见四颗、五颗、六颗星星。' },
+      { en: 'Seven, eight, nine... One more! Ten stars!', zh: '七、八、九……再来一颗！十颗星星！' },
+      { en: 'Ten little stars say good night to me.', zh: '十颗小星星对我说晚安。' }
+    ],
+    question: {
+      en: 'How many stars at last?', zh: '最后一共数到几颗星星？', hint: 3,
+      options: [
+        { emoji: '3️⃣', label: 'three  (3)', zh: '三颗', correct: false },
+        { emoji: '🔟', label: 'ten  (10)', zh: '十颗', correct: true },
+        { emoji: '7️⃣', label: 'seven  (7)', zh: '七颗', correct: false }
+      ],
+      explain: 'One more! Ten stars! 最后数到十颗星星，所以选 ten。'
+    }
+  },
+  body: {
+    title: 'This Is Me', zhTitle: '这就是我',
+    sentences: [
+      { en: 'Hello! This is my head.', zh: '你好！这是我的头。' },
+      { en: 'I have two eyes and two ears.', zh: '我有两只眼睛和两只耳朵。' },
+      { en: 'I have one nose and one mouth.', zh: '我有一个鼻子和一张嘴巴。' },
+      { en: 'I have two hands. I can draw with my hands.', zh: '我有两只手。我能用双手画画。' },
+      { en: 'I have two feet. I can run with my feet!', zh: '我有两只脚。我能用双脚奔跑！' }
+    ],
+    question: {
+      en: 'Which one do I have only one of?', zh: '下面哪一个我只有一个？', hint: 2,
+      options: [
+        { emoji: '👀', label: 'eyes', zh: '眼睛', correct: false },
+        { emoji: '👃', label: 'nose', zh: '鼻子', correct: true },
+        { emoji: '👂', label: 'ears', zh: '耳朵', correct: false }
+      ],
+      explain: 'I have one nose. 鼻子只有一个，所以选 nose。'
+    }
+  },
+  family: {
+    title: 'My Family', zhTitle: '我的一家人',
+    sentences: [
+      { en: 'Look at my family photo!', zh: '看我家的照片！' },
+      { en: 'This is my dad. He is tall. This is my mom.', zh: '这是我的爸爸。他很高。这是我的妈妈。' },
+      { en: 'This is my grandpa and this is my grandma.', zh: '这是我的爷爷，这是我的奶奶。' },
+      { en: 'I have a sister and a brother. We play together.', zh: '我有一个姐姐和一个哥哥。我们一起玩。' },
+      { en: 'Look at the baby! The baby is small. I love my family!', zh: '看这个小宝宝！宝宝小小的。我爱我的家人！' }
+    ],
+    question: {
+      en: 'Who is tall?', zh: '谁长得很高？', hint: 1,
+      options: [
+        { emoji: '👨', label: 'dad', zh: '爸爸', correct: true },
+        { emoji: '👶', label: 'baby', zh: '宝宝', correct: false },
+        { emoji: '👧', label: 'sister', zh: '姐姐', correct: false }
+      ],
+      explain: 'My dad is tall. 爸爸很高，所以选 dad。'
+    }
+  },
+  school: {
+    title: 'My School Bag', zhTitle: '我的书包',
+    sentences: [
+      { en: 'Look at my school bag! It is blue and big.', zh: '看我的书包！它又蓝又大。' },
+      { en: 'I have a book, a pen and a pencil.', zh: '我有一本书、一支钢笔和一支铅笔。' },
+      { en: 'This is my notebook. I can write in it.', zh: '这是我的笔记本。我可以在上面写字。' },
+      { en: 'I have a ruler and crayons. I can draw with my crayons!', zh: '我有一把尺子和蜡笔。我能用蜡笔画画！' },
+      { en: 'My chair is small. I sit on it and read my book.', zh: '我的椅子小小的。我坐在椅子上读书。' }
+    ],
+    question: {
+      en: 'What can I draw with?', zh: '我可以用什么画画？', hint: 3,
+      options: [
+        { emoji: '📏', label: 'a ruler', zh: '尺子', correct: false },
+        { emoji: '🖍️', label: 'crayons', zh: '蜡笔', correct: true },
+        { emoji: '📖', label: 'a book', zh: '书', correct: false }
+      ],
+      explain: 'I can draw with my crayons. 用蜡笔画画，所以选 crayons。'
+    }
+  },
+  food: {
+    title: 'Yummy Lunch', zhTitle: '香喷喷的午餐',
+    sentences: [
+      { en: 'It is lunch time. I am ready to eat!', zh: '到午饭时间啦。我准备好吃饭了！' },
+      { en: 'I would like some rice and noodles.', zh: '我想吃一些米饭和面条。' },
+      { en: 'I have an egg and some bread, too.', zh: '我还吃一个鸡蛋和一些面包。' },
+      { en: 'I would like some milk. Milk is white and good.', zh: '我想喝一些牛奶。牛奶白白的，好好喝。' },
+      { en: 'After lunch, I have a small cake and some juice. Yummy!', zh: '午饭后，我吃一小块蛋糕、喝一点果汁。真好吃！' }
+    ],
+    question: {
+      en: 'What do I have after lunch?', zh: '午饭后我吃了什么？', hint: 4,
+      options: [
+        { emoji: '🍰', label: 'a cake', zh: '蛋糕', correct: true },
+        { emoji: '🥚', label: 'an egg', zh: '鸡蛋', correct: false },
+        { emoji: '🍜', label: 'noodles', zh: '面条', correct: false }
+      ],
+      explain: 'I have a small cake after lunch. 午饭后吃了小蛋糕，所以选 a cake。'
+    }
+  }
+};
+
+/* 四线三格描红：26 个字母，每个字母需要描大写和小写两种 */
+const WRITING_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const WRITING_GUIDE = { passRatio: 0.78, rewardStars: 1 };
+
+
 const STAGES = [
   { id: 'learn', name: '学一学', icon: '📖', desc: '听发音，认单词', color: '#6C63FF' },
   { id: 'listen', name: '听一听', icon: '👂', desc: '听单词，选图片', color: '#2BA8D9' },
@@ -442,6 +777,8 @@ const BONUS_STICKERS = [
   { id: 'alphabet', emoji: '👑', name: '字母小博士', desc: '点亮全部 4 颗字母星球', color: '#5C8DFF', soft: '#EEF4FF', dark: '#1E4FA8' },
   { id: 'phonics', emoji: '🧩', name: '拼读小达人', desc: '点亮全部 5 颗拼读星球', color: '#2FB673', soft: '#E8FAF0', dark: '#137547' },
   { id: 'dialogues', emoji: '🗣️', name: '对话小明星', desc: '完成 5 个单元的小对话', color: '#3B9EFF', soft: '#EAF4FF', dark: '#1C62B8' },
+  { id: 'reading', emoji: '📖', name: '阅读小书虫', desc: '读完 5 篇星球小语篇', color: '#2BB8A8', soft: '#E7FAF7', dark: '#11776A' },
+  { id: 'writing', emoji: '✍️', name: '书写小明星', desc: '完成 26 个字母的大小写描红', color: '#8A63E8', soft: '#F1EBFF', dark: '#5A36B8' },
   { id: 'first-day', emoji: '🎯', name: '启航徽章', desc: '第一次达成每日小目标', color: '#FF9F43', soft: '#FFF4E2', dark: '#A85B00' },
   { id: 'speaker', emoji: '🎤', name: '开口小勇士', desc: '完成一次「开口说」', color: '#E4589A', soft: '#FDEFF6', dark: '#A62D69' },
   { id: 'streak3', emoji: '🔥', name: '坚持小星星', desc: '连续 3 天达成每日目标', color: '#FF6B5E', soft: '#FFF0EE', dark: '#B43A2F' },
@@ -456,6 +793,8 @@ const TIPS = [
   { title: '先听，再跟读', body: '每个单词都可以点小喇叭反复听，听熟了再大声跟读。' },
   { title: '拼一拼，更好记', body: '遇到拼读词，和孩子一起拆成字母块：c + at = cat，再慢慢读出来。' },
   { title: '小对话演起来', body: '点开每颗星球的小对话，家长演啵啵、孩子演自己，开口说起来更自然。' },
+  { title: '读一篇小故事', body: '「读写乐园」里每颗星球都有一篇小语篇，先一句一句听，再试着答对小问答。' },
+  { title: '手指也能写字', body: '在四线三格里用手指沿着浅粉色的字母慢慢描，描满就有小星星，写歪也没关系。' },
   { title: '夸努力，不夸聪明', body: '“你刚才读了三遍，真坚持！”会让孩子更愿意继续尝试。' }
 ];
 
