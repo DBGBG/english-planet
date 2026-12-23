@@ -11,6 +11,9 @@
   const STAGE_MAP = Object.fromEntries(STAGES.map((s) => [s.id, s]));
   const UNIT_MAP = Object.fromEntries(UNITS.map((u) => [u.id, u]));
   const TOTAL_WORDS = UNITS.reduce((sum, u) => sum + u.words.length, 0);
+  const LETTER_UNITS = UNITS.filter((u) => u.kind === 'letters');
+  const LETTER_TOTAL = LETTER_UNITS.reduce((sum, u) => sum + u.words.length, 0);
+  const WORD_TOTAL = TOTAL_WORDS - LETTER_TOTAL;
   const WORD_MAP = {};
   UNITS.forEach((u) => u.words.forEach((w) => { WORD_MAP[`${u.id}:${w.id}`] = w; }));
 
@@ -20,6 +23,29 @@
     one: ['won', '1'], two: ['to', 'too', '2'], three: ['3'], four: ['for', 'fore', '4'],
     five: ['5'], six: ['6'], seven: ['7'], eight: ['ate', '8'], nine: ['9'], ten: ['10'],
     red: ['read'], blue: ['blew'], pear: ['pair', 'pare'], eye: ['i'], see: ['sea']
+  };
+  /* 读字母时，语音识别常把字母名写成同音词，按字母逐个放宽 */
+  const LETTER_SPEECH_ALTS = {
+    A: ['ay', 'eh', 'ey'], B: ['be', 'bee'], C: ['see', 'sea'], D: ['dee'],
+    E: ['ee'], F: ['ef', 'eff'], G: ['gee'], H: ['aitch', 'haitch'],
+    I: ['eye', 'ai', 'aye'], J: ['jay'], K: ['kay'], L: ['el', 'ell'],
+    M: ['em'], N: ['en'], O: ['oh'], P: ['pea', 'pee'], Q: ['cue', 'queue'],
+    R: ['are', 'ar'], S: ['ess'], T: ['tea', 'tee'], U: ['you', 'yu', 'ew'],
+    V: ['vee'], W: ['double u', 'double you', 'double-u'], X: ['ex'],
+    Y: ['why', 'wye'], Z: ['zee', 'zed']
+  };
+
+  const isLetterWord = (word) => !!word && word.kind === 'letter';
+  const isLetterUnit = (unit) => !!unit && unit.kind === 'letters';
+  const stageDesc = (unit, stage) => {
+    if (!isLetterUnit(unit)) return stage.desc;
+    switch (stage.id) {
+      case 'learn': return '听发音，认大小写';
+      case 'listen': return '听发音，选字母';
+      case 'match': return '字母和例词配对';
+      case 'speak': return '大声跟读，勇敢开口';
+      default: return stage.desc;
+    }
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -227,6 +253,7 @@
   /* 徽章：满足条件时发放并返回新解锁的徽章 */
   function bonusUnlocked(id) {
     switch (id) {
+      case 'alphabet': return LETTER_UNITS.length > 0 && LETTER_UNITS.every((u) => isUnitComplete(u.id));
       case 'first-day': return state.goalDays.length > 0;
       case 'speaker': return UNITS.some((u) => state.units[u.id].stages.speak);
       case 'streak3': return getStreak() >= 3;
@@ -399,7 +426,13 @@
     if (root) root.innerHTML = '';
   }
 
-  function wordVisual(word, size = 'xl') {
+  function wordVisual(word, size = 'xl', mode = '') {
+    if (isLetterWord(word)) {
+      if (mode === 'example') {
+        return `<span class="word-emoji ${size}" aria-hidden="true">${esc(word.emoji || '⭐')}</span>`;
+      }
+      return `<span class="word-letter ${size}" style="--letter-color:${esc(word.color || '#5B54E8')}" aria-hidden="true"><span class="wl-up">${esc(word.en)}</span><span class="wl-low">${esc(word.lower || String(word.en).toLowerCase())}</span></span>`;
+    }
     if (word.visual === 'swatch') {
       return `<span class="word-swatch ${size}" style="--swatch:${esc(word.color)}" aria-hidden="true"></span>`;
     }
@@ -407,6 +440,26 @@
       return `<span class="word-number ${size}" style="--num-color:${esc(word.color)}" aria-hidden="true">${esc(word.num)}</span>`;
     }
     return `<span class="word-emoji ${size}" aria-hidden="true">${esc(word.emoji || '⭐')}</span>`;
+  }
+
+  /* 字母显示成大小写一对：标题用 A a，语音只读字母本身 */
+  function wordHeading(word) {
+    return isLetterWord(word) ? `${word.en} ${word.lower || String(word.en).toLowerCase()}` : word.en;
+  }
+  function wordHeadingHTML(word) {
+    if (isLetterWord(word)) {
+      return `<span class="wh-up">${esc(word.en)}</span><span class="wh-low">${esc(word.lower || String(word.en).toLowerCase())}</span>`;
+    }
+    return esc(word.en);
+  }
+  function exampleBoxHTML(word) {
+    if (!isLetterWord(word)) return '';
+    return `
+      <button type="button" class="example-box" data-action="speak-example" aria-label="听例词：${esc(word.exampleEn)}">
+        <span class="example-emoji" aria-hidden="true">${esc(word.emoji || '⭐')}</span>
+        <span class="example-text"><strong>${esc(word.exampleEn)}</strong><small>${esc(word.exampleZh)}</small></span>
+        <span class="sentence-play" aria-hidden="true">▶</span>
+      </button>`;
   }
 
   /* 运行期状态 */
@@ -604,7 +657,7 @@
           <section class="units-section" aria-labelledby="units-title">
             <div class="section-heading">
               <div><p class="eyebrow dark">学习地图</p><h2 id="units-title">选一颗星球，开始探险</h2></div>
-              <p class="section-sub">${UNITS.length} 颗主题星球 · ${TOTAL_WORDS} 个常用词</p>
+              <p class="section-sub">${UNITS.length} 颗主题星球 · ${LETTER_TOTAL} 个字母 + ${WORD_TOTAL} 个常用词</p>
             </div>
             <div class="unit-grid">${UNITS.map(renderUnitCard).join('')}</div>
           </section>
@@ -850,7 +903,7 @@
             <div class="tips-grid">
               <div class="parent-tip"><span class="num">01</span><strong>每天一小步，不贪多</strong><p>完成 1 次探险就及时夸奖，让学习停在“还想再玩一点”的时候，明天会更期待。</p></div>
               <div class="parent-tip"><span class="num">02</span><strong>先听再读，不急着纠正</strong><p>遇到读不准的音，先点小喇叭听标准发音，再鼓励孩子慢慢跟读；敢开口比读得准更重要。</p></div>
-              <div class="parent-tip"><span class="num">03</span><strong>把英语带进生活里</strong><p>吃水果、看到小动物或穿衣服时，随口说出学过的单词，孩子会记得更牢、更自然。</p></div>
+              <div class="parent-tip"><span class="num">03</span><strong>把英语带进生活里</strong><p>吃水果、看到小动物或穿衣服时，随口说出学过的字母和单词，孩子会记得更牢、更自然。</p></div>
             </div>
           </section>
 
@@ -886,7 +939,7 @@
         <button type="button" class="stage-row ${isDone ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''}" data-action="start-stage" data-unit="${unit.id}" data-stage="${st.id}">
           <span class="stage-num" aria-hidden="true">${isDone ? '✓' : i + 1}</span>
           <span class="stage-icon" aria-hidden="true">${st.icon}</span>
-          <span class="stage-info"><strong>${esc(st.name)}</strong><small>${esc(st.desc)}${isDone ? ' · 已完成' : ''}</small></span>
+          <span class="stage-info"><strong>${esc(st.name)}</strong><small>${esc(stageDesc(unit, st))}${isDone ? ' · 已完成' : ''}</small></span>
           <span class="stage-go">${goLabel} <span aria-hidden="true">→</span></span>
         </button>`;
     }).join('');
@@ -904,7 +957,7 @@
             <span class="unit-icon-wrap lg" aria-hidden="true"><span class="unit-icon">${unit.icon}</span></span>
             <div>
               <h2 id="unit-modal-title">${esc(unit.name)} <span class="unit-en">${esc(unit.en)}</span></h2>
-              <p class="modal-blurb">${esc(unit.blurb)} · ${unit.words.length} 个单词</p>
+              <p class="modal-blurb">${esc(unit.blurb)} · ${unit.words.length} 个${isLetterUnit(unit) ? '字母' : '单词'}</p>
             </div>
           </div>
           <div class="modal-stars-row">
@@ -980,6 +1033,7 @@
      闯关：公共工具
      ===================================================== */
   const DEFAULT_SPEAK_MSG = '准备好了就点一下麦克风，大声读出上面的单词吧！';
+  const LETTER_SPEAK_MSG = '准备好了就点一下麦克风，大声读出上面的字母吧！';
 
   function getSpeechRecognition() {
     try { return window.SpeechRecognition || window.webkitSpeechRecognition || null; } catch (err) { return null; }
@@ -1042,7 +1096,10 @@
 
   function speechMatches(transcripts, word) {
     const target = normalizeSpeech(word.en);
-    const alts = [target, ...(SPEECH_ALTS[word.en] || []).map(normalizeSpeech)];
+    const extra = isLetterWord(word)
+      ? (LETTER_SPEECH_ALTS[String(word.en).toUpperCase()] || [])
+      : (SPEECH_ALTS[word.en] || []);
+    const alts = [target, ...extra.map(normalizeSpeech)];
     for (const raw of transcripts) {
       const text = normalizeSpeech(raw);
       if (!text) continue;
@@ -1255,7 +1312,7 @@
           <button type="button" class="icon-btn back-btn" data-action="exit-lesson" aria-label="退出本关">←<span>退出</span></button>
           <div class="focus-title">
             <span class="focus-unit-icon" aria-hidden="true">${unit.icon}</span>
-            <div><strong>${esc(unit.name)} · ${esc(stage.name)}</strong><small>${esc(unit.en)} · ${esc(stage.desc)}</small></div>
+            <div><strong>${esc(unit.name)} · ${esc(stage.name)}</strong><small>${esc(unit.en)} · ${esc(stageDesc(unit, stage))}</small></div>
           </div>
           <div class="focus-progress">
             <div class="focus-dots" aria-hidden="true">${dots}</div>
@@ -1280,11 +1337,15 @@
     const word = l.words[l.index];
     const n = l.words.length;
     const isLast = l.index === n - 1;
+    const letterUnit = isLetterUnit(unit);
     const dots = l.words.map((_, i) => `<span class="pager-dot ${i === l.index ? 'is-active' : i < l.index ? 'is-passed' : ''}"></span>`).join('');
+    const headingDesc = letterUnit
+      ? `点一点大字母或小喇叭，听听字母「${esc(word.en)}」怎么读，再看看它的例词。记不住也没关系，多听几遍就好！`
+      : `点一点大图或小喇叭，听听「${esc(unit.en)}」的发音。记不住也没关系，多听几遍就好！`;
     return `
       <main class="lesson-main">
         <div class="learn-wrap">
-          ${stageHeading(stage, '听一听，认一认', `点一点大图或小喇叭，听听「${esc(unit.en)}」的发音。记不住也没关系，多听几遍就好！`)}
+          ${stageHeading(stage, letterUnit ? '听一听，认字母' : '听一听，认一认', headingDesc)}
           <article class="flash-card">
             <span class="flash-deco a" aria-hidden="true">✦</span>
             <span class="flash-deco b" aria-hidden="true">✧</span>
@@ -1295,10 +1356,11 @@
               <span class="visual-speaker" aria-hidden="true">🔊</span>
             </button>
             <div class="flash-word-row">
-              <h2 class="flash-word">${esc(word.en)}</h2>
+              <h2 class="flash-word ${letterUnit ? 'is-letter' : ''}">${wordHeadingHTML(word)}</h2>
               <button type="button" class="mini-speak" data-action="speak-current" aria-label="再听一遍 ${esc(word.en)}">🔊</button>
             </div>
             <div class="flash-phonetic"><span>${esc(word.phonetic)}</span><span class="dot" aria-hidden="true">·</span><span class="flash-zh">${esc(word.zh)}</span></div>
+            ${exampleBoxHTML(word)}
             <button type="button" class="sentence-box" data-action="speak-sentence" aria-label="听例句：${esc(word.sentence)}">
               <span class="sentence-icon" aria-hidden="true">💬</span>
               <span class="sentence-text"><strong>${esc(word.sentence)}</strong><small>${esc(word.sentenceZh)}</small></span>
@@ -1319,39 +1381,48 @@
     const S = l.listen;
     const q = S.questions[S.index];
     const word = wordOf(unit.id, q.wordId);
+    const letterUnit = isLetterUnit(unit);
     const fb = S.feedback;
     const fbClass = fb ? (fb.type === 'correct' ? 'is-correct' : 'is-wrong') : '';
     const fbHTML = fb
       ? `<span class="fb-emoji" aria-hidden="true">${fb.emoji}</span><span>${fb.html}</span>`
-      : '<span class="fb-emoji" aria-hidden="true">👂</span><span>点左边的小喇叭，听一听是哪个单词吧！</span>';
+      : letterUnit
+        ? '<span class="fb-emoji" aria-hidden="true">👂</span><span>点左边的小喇叭，听一听是哪个字母吧！</span>'
+        : '<span class="fb-emoji" aria-hidden="true">👂</span><span>点左边的小喇叭，听一听是哪个单词吧！</span>';
     const options = q.options.map((id, idx) => {
       const w = wordOf(unit.id, id);
       const isCorrect = q.solved && id === q.wordId;
       const isWrong = !isCorrect && q.wrong.includes(id);
       const cls = isCorrect ? 'is-correct' : isWrong ? 'is-wrong' : '';
       const disabled = S.locked || q.solved || isWrong;
+      const optionAria = letterUnit ? `字母选项：${wordHeading(w)}` : `图片选项：${esc(w.zh)}`;
       return `
-        <button type="button" class="option-card ${cls}" data-action="listen-answer" data-word="${id}" ${disabled ? 'disabled' : ''} aria-label="图片选项：${esc(w.zh)}${isWrong ? '，不是这个' : ''}">
+        <button type="button" class="option-card ${letterUnit ? 'is-letter' : ''} ${cls}" data-action="listen-answer" data-word="${id}" ${disabled ? 'disabled' : ''} aria-label="${esc(optionAria)}${isWrong ? '，不是这个' : ''}">
           <span class="option-art">${wordVisual(w, 'lg')}</span>
-          <span class="option-label">${esc(w.en)}</span>
+          <span class="option-label">${esc(wordHeading(w))}</span>
           ${isCorrect ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
           ${isWrong ? '<span class="option-cross" aria-hidden="true">✕</span>' : ''}
         </button>`;
     }).join('');
+    const promptMain = q.solved ? wordHeading(word) : (letterUnit ? 'Which letter?' : 'What is it?');
     return `
       <main class="lesson-main">
         <div class="quiz-wrap">
-          ${stageHeading(stage, '小耳朵竖起来', '听一听啵啵读的是哪个单词，在下面选出对应的图片。没听清可以多点几次小喇叭哦。')}
+          ${stageHeading(stage, '小耳朵竖起来', letterUnit
+            ? '听一听啵啵读的是哪个字母，在下面选出对应的字母。没听清可以多点几次小喇叭哦。'
+            : '听一听啵啵读的是哪个单词，在下面选出对应的图片。没听清可以多点几次小喇叭哦。')}
           <div class="quiz-prompt">
             <button type="button" class="big-speaker" data-action="replay-audio" aria-label="再听一遍 ${esc(word.en)}">🔊<span class="speaker-ring" aria-hidden="true"></span></button>
             <div>
-              <p class="prompt-small">听一听，选出正确的图片</p>
-              <p class="prompt-main">${q.solved ? esc(word.en) : 'What is it?'}</p>
+              <p class="prompt-small">${letterUnit ? '听一听，选出正确的字母' : '听一听，选出正确的图片'}</p>
+              <p class="prompt-main">${esc(promptMain)}</p>
             </div>
           </div>
           <div class="feedback-bar ${fbClass}" role="status" aria-live="polite">${fbHTML}</div>
-          <div class="option-grid" role="group" aria-label="图片选项">${options}</div>
-          <p class="quiz-foot">选错了也没关系，错误的图片会变灰，再听一遍就能找到答案啦。</p>
+          <div class="option-grid" role="group" aria-label="${letterUnit ? '字母选项' : '图片选项'}">${options}</div>
+          <p class="quiz-foot">${letterUnit
+            ? '选错了也没关系，错误的字母会变灰，再听一遍就能找到答案啦。'
+            : '选错了也没关系，错误的图片会变灰，再听一遍就能找到答案啦。'}</p>
         </div>
       </main>`;
   }
@@ -1360,21 +1431,34 @@
     const S = l.match;
     const round = S.rounds[S.index];
     const wOf = (id) => wordOf(unit.id, id);
+    const letterUnit = isLetterUnit(unit);
     const matchedCount = round.filter((id) => S.matched.has(id)).length;
     const chips = S.rounds.map((_, i) => `<span class="round-chip ${i === S.index ? 'active' : i < S.index ? 'done' : ''}">第 ${i + 1} 轮</span>`).join('');
-    let hint = '先点左边的单词，再点右边对应的图片。';
+    const hintDefault = letterUnit ? '先点左边的字母，再点右边对应的例词图片。' : '先点左边的单词，再点右边对应的图片。';
+    const hintPic = letterUnit ? '已选中图片，点左边对应的字母吧！' : '已选中图片，点左边对应的单词吧！';
+    let hint = hintDefault;
     if (S.wrongWord) hint = '哎呀，它们不是一对，再试一次吧～';
-    else if (S.selectedWord) hint = `已选中「${wOf(S.selectedWord).en}」，再点它的图片吧！`;
-    else if (S.selectedPic) hint = '已选中图片，点左边对应的单词吧！';
-    else if (S.lastMatched) { const w = wOf(S.lastMatched); hint = `配对成功！${w.en} = ${w.zh} 🎉`; }
+    else if (S.selectedWord) hint = letterUnit
+      ? `已选中字母「${wordHeading(wOf(S.selectedWord))}」，再点它的例词图片吧！`
+      : `已选中「${wOf(S.selectedWord).en}」，再点它的图片吧！`;
+    else if (S.selectedPic) hint = hintPic;
+    else if (S.lastMatched) {
+      const w = wOf(S.lastMatched);
+      hint = letterUnit
+        ? `配对成功！${w.en} 的例词是 ${w.exampleEn}（${w.exampleZh}）🎉`
+        : `配对成功！${w.en} = ${w.zh} 🎉`;
+    }
     const words = S.wordOrder.map((id) => {
       const w = wOf(id);
       const isMatched = S.matched.has(id);
       const isSelected = S.selectedWord === id;
       const isWrong = S.wrongWord === id;
+      const wordLabel = letterUnit ? `字母 ${wordHeading(w)}` : `单词 ${esc(w.en)}`;
       return `
-        <button type="button" class="match-word ${isSelected ? 'is-selected' : ''} ${isMatched ? 'is-matched' : ''} ${isWrong ? 'is-wrong' : ''}" data-action="match-word" data-word="${id}" ${isMatched || S.locked ? 'disabled' : ''} aria-pressed="${isSelected}" aria-label="单词 ${esc(w.en)}${isMatched ? '，已配对' : ''}">
-          <span class="match-word-text">${esc(w.en)}</span>
+        <button type="button" class="match-word ${letterUnit ? 'is-letter' : ''} ${isSelected ? 'is-selected' : ''} ${isMatched ? 'is-matched' : ''} ${isWrong ? 'is-wrong' : ''}" data-action="match-word" data-word="${id}" ${isMatched || S.locked ? 'disabled' : ''} aria-pressed="${isSelected}" aria-label="${esc(wordLabel)}${isMatched ? '，已配对' : ''}">
+          <span class="match-word-text">${letterUnit
+            ? `<span class="mw-up">${esc(w.en)}</span><span class="mw-low">${esc(w.lower || String(w.en).toLowerCase())}</span>`
+            : esc(w.en)}</span>
           <span class="match-word-icon" aria-hidden="true">${isMatched ? '✓' : '🔊'}</span>
         </button>`;
     }).join('');
@@ -1383,27 +1467,31 @@
       const isMatched = S.matched.has(id);
       const isWrong = S.wrongPic === id;
       const isSelected = S.selectedPic === id;
+      const picLabel = letterUnit ? `例词图片 ${w.exampleEn}（${w.exampleZh}）` : `图片：${esc(w.zh)}`;
       return `
-        <button type="button" class="match-pic ${isSelected ? 'is-selected' : ''} ${isWrong ? 'is-wrong' : ''} ${isMatched ? 'is-matched' : ''}" data-action="match-pic" data-word="${id}" ${isMatched || S.locked ? 'disabled' : ''} aria-pressed="${isSelected}" aria-label="${isMatched ? '已配对' : '图片'}：${esc(w.zh)}">
-          <span class="pic-art">${wordVisual(w, 'lg')}</span>
+        <button type="button" class="match-pic ${letterUnit ? 'has-word' : ''} ${isSelected ? 'is-selected' : ''} ${isWrong ? 'is-wrong' : ''} ${isMatched ? 'is-matched' : ''}" data-action="match-pic" data-word="${id}" ${isMatched || S.locked ? 'disabled' : ''} aria-pressed="${isSelected}" aria-label="${isMatched ? '已配对' : esc(picLabel)}">
+          <span class="pic-art">${wordVisual(w, 'lg', letterUnit ? 'example' : '')}</span>
+          ${letterUnit ? `<span class="pic-word">${esc(w.exampleEn)}</span>` : ''}
           ${isMatched ? '<span class="pic-check" aria-hidden="true">✓</span>' : ''}
         </button>`;
     }).join('');
     return `
       <main class="lesson-main">
         <div class="match-wrap">
-          ${stageHeading(stage, '单词和图片连一连', '每一轮有 4 对单词和图片。先点一个单词，再点它对应的图片，配对成功就会亮起来！')}
+          ${stageHeading(stage, letterUnit ? '字母和例词连一连' : '单词和图片连一连', letterUnit
+            ? '每一轮有 4 对字母和例词图片。先点一个字母，再点它开头的例词图片，配对成功就会亮起来！'
+            : '每一轮有 4 对单词和图片。先点一个单词，再点它对应的图片，配对成功就会亮起来！')}
           <div class="match-status">
             <span>本轮已配对 ${matchedCount} / ${round.length}</span>
             <div class="match-rounds" aria-label="共 ${S.rounds.length} 轮">${chips}</div>
           </div>
           <div class="match-board">
             <div>
-              <p class="match-col-title">单词 <span>Word</span></p>
+              <p class="match-col-title">${letterUnit ? '字母 <span>Letter</span>' : '单词 <span>Word</span>'}</p>
               <div class="match-words">${words}</div>
             </div>
             <div class="match-pictures">
-              <p class="match-col-title">图片 <span>Picture</span></p>
+              <p class="match-col-title">${letterUnit ? '例词 <span>Picture</span>' : '图片 <span>Picture</span>'}</p>
               <div class="match-pic-grid">${pics}</div>
             </div>
           </div>
@@ -1417,9 +1505,10 @@
     const word = l.words[S.index];
     const n = l.words.length;
     const isLast = S.index === n - 1;
+    const letterUnit = isLetterUnit(unit);
     const SR = getSpeechRecognition();
     let msg = S.message;
-    if (!msg && SR) msg = S.listening ? '正在听你读… 读完会自动判断哦～' : DEFAULT_SPEAK_MSG;
+    if (!msg && SR) msg = S.listening ? '正在听你读… 读完会自动判断哦～' : (letterUnit ? LETTER_SPEAK_MSG : DEFAULT_SPEAK_MSG);
     const dots = l.words.map((w, i) => `<span class="speak-dot ${i === S.index ? 'is-current' : S.passed.has(w.id) ? 'is-passed' : ''}"></span>`).join('');
     const panel = SR
       ? `
@@ -1436,7 +1525,9 @@
     return `
       <main class="lesson-main">
         <div class="speak-wrap">
-          ${stageHeading(stage, '大声跟读，勇敢开口', '先听啵啵读一遍，再点麦克风大声读出来。读得不够像也没关系，敢开口就是最棒的！')}
+          ${stageHeading(stage, '大声跟读，勇敢开口', letterUnit
+            ? '先听啵啵读一遍字母，再点麦克风大声读出来。读得不够像也没关系，敢开口就是最棒的！'
+            : '先听啵啵读一遍，再点麦克风大声读出来。读得不够像也没关系，敢开口就是最棒的！')}
           <article class="flash-card speak-card">
             <span class="flash-deco a" aria-hidden="true">✦</span>
             <span class="flash-deco b" aria-hidden="true">✧</span>
@@ -1445,10 +1536,11 @@
             <div class="speak-progress-dots" aria-hidden="true">${dots}</div>
             <div class="flash-visual-static">${wordVisual(word, 'xl')}</div>
             <div class="flash-word-row">
-              <h2 class="flash-word">${esc(word.en)}</h2>
+              <h2 class="flash-word ${letterUnit ? 'is-letter' : ''}">${wordHeadingHTML(word)}</h2>
               <button type="button" class="mini-speak" data-action="speak-current" aria-label="听标准发音 ${esc(word.en)}">🔊</button>
             </div>
             <div class="flash-phonetic"><span>${esc(word.phonetic)}</span><span class="dot" aria-hidden="true">·</span><span class="flash-zh">${esc(word.zh)}</span></div>
+            ${exampleBoxHTML(word)}
             <button type="button" class="sentence-box" data-action="speak-sentence" aria-label="听例句：${esc(word.sentence)}">
               <span class="sentence-icon" aria-hidden="true">💬</span>
               <span class="sentence-text"><strong>${esc(word.sentence)}</strong><small>${esc(word.sentenceZh)}</small></span>
@@ -1470,6 +1562,8 @@
   function renderResult(l, unit, stage) {
     const r = l.result;
     const n = l.words.length;
+    const letterUnit = isLetterUnit(unit);
+    const noun = letterUnit ? '字母' : '单词';
     const titleMap = {
       learn: '学完啦，真棒！',
       listen: r.firstTryCorrect >= n ? '好耳朵，全对！' : '好耳朵，真厉害！',
@@ -1477,12 +1571,14 @@
       speak: '勇敢开口啦！'
     };
     let sub = '';
-    if (stage.id === 'learn') sub = `你认真听完了「${unit.name}」的 ${n} 个单词，每一个都听过、看过啦。`;
+    if (stage.id === 'learn') sub = `你认真听完了「${unit.name}」的 ${n} 个${noun}，每一个都听过、看过啦。`;
     else if (stage.id === 'listen') sub = `一共 ${r.total} 题，你一次就听对了 ${r.firstTryCorrect} 题！选错也没关系，你的小耳朵越来越灵啦。`;
-    else if (stage.id === 'match') sub = `一共 ${r.total} 对，你一次就配对成功 ${r.firstTryCorrect} 对！单词和图片已经成为好朋友啦。`;
+    else if (stage.id === 'match') sub = letterUnit
+      ? `一共 ${r.total} 对，你一次就配对成功 ${r.firstTryCorrect} 对！字母和例词已经成为好朋友啦。`
+      : `一共 ${r.total} 对，你一次就配对成功 ${r.firstTryCorrect} 对！单词和图片已经成为好朋友啦。`;
     else sub = r.firstTryCorrect > 0
-      ? `你跟着啵啵读完了 ${n} 个单词，其中 ${r.firstTryCorrect} 个被麦克风听懂啦！敢大声开口，你就是最棒的。`
-      : `你跟着啵啵读完了 ${n} 个单词，敢大声开口就是最棒的！下次可以试试点麦克风读一读哦。`;
+      ? `你跟着啵啵读完了 ${n} 个${noun}，其中 ${r.firstTryCorrect} 个被麦克风听懂啦！敢大声开口，你就是最棒的。`
+      : `你跟着啵啵读完了 ${n} 个${noun}，敢大声开口就是最棒的！下次可以试试点麦克风读一读哦。`;
     const chips = [
       `<span class="reward-chip star-chip">⭐ +${r.totalStars} 颗星</span>`,
       r.goalJustMet ? '<span class="reward-chip goal-chip">🎯 今日目标达成 +3⭐</span>'
@@ -1642,12 +1738,15 @@
     if (!q || q.solved) return;
     const pickedId = btn.dataset.word;
     const word = wordOf(l.unitId, q.wordId);
+    const letterUnit = isLetterUnit(UNIT_MAP[l.unitId]);
     const qIndex = S.index;
     if (pickedId === q.wordId) {
       q.solved = true;
       if (q.firstTry) S.firstTryCorrect += 1;
       S.locked = true;
-      S.feedback = { type: 'correct', emoji: '🎉', html: `答对啦！<strong>${esc(word.en)}</strong> 就是「${esc(word.zh)}」` };
+      S.feedback = { type: 'correct', emoji: '🎉', html: letterUnit
+        ? `答对啦！<strong>${esc(word.en)}</strong> 读作 ${esc(word.phonetic)}`
+        : `答对啦！<strong>${esc(word.en)}</strong> 就是「${esc(word.zh)}」` };
       sfx.correct();
       render();
       speakWord(word);
@@ -1668,7 +1767,9 @@
       q.firstTry = false;
       if (!q.wrong.includes(pickedId)) q.wrong.push(pickedId);
       const picked = wordOf(l.unitId, pickedId);
-      S.feedback = { type: 'wrong', emoji: '💛', html: `不是「${esc(picked.zh)}」哦，再听一遍，仔细看看图片～` };
+      S.feedback = { type: 'wrong', emoji: '💛', html: letterUnit
+        ? `不是 ${esc(wordHeading(picked))} 哦，再听一遍，仔细看看字母～`
+        : `不是「${esc(picked.zh)}」哦，再听一遍，仔细看看图片～` };
       sfx.wrong();
       render();
       later(l, () => {
@@ -1783,9 +1884,10 @@
     let stats = [];
     if (stageId === 'learn') {
       baseStars = 2;
+      const letterUnit = isLetterUnit(unit);
       stats = [
-        { icon: '📚', label: '学习单词', value: `${n} <span>个</span>` },
-        { icon: '🎧', label: '听的发音', value: `每个词 <span>都能反复听</span>` }
+        { icon: '📚', label: letterUnit ? '学习字母' : '学习单词', value: `${n} <span>个</span>` },
+        { icon: '🎧', label: '听的发音', value: letterUnit ? '每个字母 <span>都能反复听</span>' : '每个词 <span>都能反复听</span>' }
       ];
     } else if (stageId === 'listen') {
       firstTryCorrect = Math.max(0, Math.min(n, Number(data.firstTryCorrect) || 0));
@@ -1989,7 +2091,7 @@
   }
 
   function handleAction(action, el) {
-    const quiet = action === 'listen-answer' || action === 'match-word' || action === 'match-pic' || action === 'speak-mic' || action === 'replay-audio' || action === 'speak-current' || action === 'speak-sentence';
+    const quiet = action === 'listen-answer' || action === 'match-word' || action === 'match-pic' || action === 'speak-mic' || action === 'replay-audio' || action === 'speak-current' || action === 'speak-sentence' || action === 'speak-example';
     if (!quiet) sfx.click();
     switch (action) {
       case 'nav': navigate(el.dataset.view); break;
@@ -2017,6 +2119,11 @@
       case 'speak-sentence': {
         const w = getCurrentWord(app.lesson);
         if (w) speech.speak(w.sentence);
+        break;
+      }
+      case 'speak-example': {
+        const w = getCurrentWord(app.lesson);
+        if (w && w.exampleEn) speech.speak(w.exampleEn);
         break;
       }
       case 'listen-answer': answerListen(el); break;

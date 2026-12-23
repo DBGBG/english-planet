@@ -513,7 +513,7 @@ svg { flex-shrink: 0; }
 .mini-star.on { color: #FFB020; text-shadow: 0 2px 4px rgba(255, 159, 0, .3); }
 .unit-title-row { position: relative; z-index: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .unit-title-row h3 { margin: 0; font-size: 21px; font-weight: 900; letter-spacing: -.01em; }
-.unit-en { padding: 3px 8px; border-radius: 8px; background: var(--u-soft); color: var(--u-dark); font-family: var(--font-en); font-size: 12px; font-weight: 900; letter-spacing: .03em; }
+.unit-en { padding: 3px 8px; border-radius: 8px; background: var(--u-soft); color: var(--u-dark); font-family: var(--font-en); font-size: 12px; font-weight: 900; letter-spacing: .03em; white-space: nowrap; }
 .unit-blurb { position: relative; z-index: 1; margin: 7px 0 16px; min-height: 43px; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
 .unit-progress { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .unit-dots { display: flex; gap: 5px; }
@@ -988,6 +988,11 @@ body.modal-open { overflow: hidden; }
 .word-number { display: inline-block; font-family: var(--font-en); font-weight: 900; line-height: 1; color: var(--num-color, #5B54E8); }
 .word-number.xl { font-size: clamp(104px, 15vw, 150px); text-shadow: 0 8px 0 rgba(37, 43, 92, .08); }
 .word-number.lg { font-size: clamp(54px, 7vw, 74px); text-shadow: 0 4px 0 rgba(37, 43, 92, .08); }
+.word-letter { display: inline-flex; align-items: baseline; justify-content: center; gap: .05em; font-family: var(--font-en); font-weight: 900; line-height: 1; letter-spacing: -.01em; color: var(--letter-color, #5B54E8); }
+.word-letter .wl-up { display: inline-block; text-shadow: 0 6px 0 rgba(37, 43, 92, .08); }
+.word-letter .wl-low { display: inline-block; font-size: .76em; color: var(--ink); opacity: .72; text-shadow: none; }
+.word-letter.xl { font-size: clamp(76px, 10.5vw, 104px); }
+.word-letter.lg { font-size: clamp(40px, 5.4vw, 56px); }
 
 /* ---------- 学一学：单词卡 ---------- */
 .flash-card {
@@ -1027,6 +1032,8 @@ body.modal-open { overflow: hidden; }
 .visual-speaker { position: absolute; right: 4px; bottom: 8px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 2px solid var(--line); border-radius: 50%; background: #fff; font-size: 19px; box-shadow: 0 6px 14px rgba(37, 43, 92, .14); }
 .flash-word-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 4px; }
 .flash-word { margin: 0; font-family: var(--font-en); font-size: clamp(42px, 6vw, 62px); font-weight: 900; line-height: 1.1; letter-spacing: -.01em; color: var(--ink); }
+.flash-word.is-letter { display: inline-flex; align-items: baseline; gap: .12em; }
+.flash-word.is-letter .wh-low { font-size: .8em; color: var(--u-dark); opacity: .78; }
 .mini-speak { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 2px solid var(--u-border); border-radius: 50%; background: var(--u-soft); font-size: 18px; transition: transform .18s, background .18s; }
 .mini-speak:hover { background: #fff; transform: scale(1.08) rotate(-6deg); }
 .flash-phonetic { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 7px; margin: 4px 0 16px; font-family: var(--font-en); font-size: 18px; font-weight: 700; color: var(--muted); }
@@ -1039,6 +1046,12 @@ body.modal-open { overflow: hidden; }
 .sentence-text strong { font-family: var(--font-en); font-size: 18px; font-weight: 900; color: var(--ink); }
 .sentence-text small { margin-top: 1px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .sentence-play { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--u-color); color: #fff; font-size: 11px; }
+.example-box { display: flex; align-items: center; gap: 12px; width: min(100%, 530px); margin: 0 0 10px; padding: 10px 15px; border: 2px solid rgba(255, 255, 255, .95); border-radius: 20px; background: rgba(255, 255, 255, .84); box-shadow: 0 6px 16px rgba(37, 43, 92, .06); text-align: left; transition: transform .18s, box-shadow .18s, background .18s; }
+.example-box:hover { background: #fff; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(37, 43, 92, .09); }
+.example-emoji { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 14px; background: var(--u-soft); font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 24px; line-height: 1; }
+.example-text { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; line-height: 1.35; }
+.example-text strong { font-family: var(--font-en); font-size: 19px; font-weight: 900; color: var(--ink); }
+.example-text small { font-size: 13px; font-weight: 700; color: var(--muted); }
 .learn-controls { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; }
 .learn-controls .btn { flex: 0 1 auto; min-width: 152px; }
 .pager-dots { flex: 1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
@@ -1101,6 +1114,9 @@ body.modal-open { overflow: hidden; }
 .match-word { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 66px; padding: 10px 14px 10px 18px; border: 3px solid var(--line); border-radius: 20px; background: #fff; box-shadow: 0 4px 0 #EEE7DB; text-align: left; transition: transform .16s, border-color .16s, background .16s, box-shadow .16s, opacity .2s; }
 .match-word:hover:not(:disabled) { transform: translateX(3px); border-color: var(--u-color); }
 .match-word-text { font-family: var(--font-en); font-size: clamp(21px, 2.6vw, 28px); font-weight: 900; line-height: 1.1; letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
+.match-word.is-letter .match-word-text { font-size: clamp(26px, 3vw, 34px); letter-spacing: 0; }
+.match-word.is-letter .mw-low { margin-left: .14em; font-size: .78em; color: var(--u-dark); opacity: .72; }
+.match-word.is-letter.is-matched .mw-low { color: #4E8B6B; }
 .match-word-icon { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--u-soft); font-size: 15px; }
 .match-word.is-selected { border-color: var(--u-color); background: var(--u-soft); box-shadow: 0 4px 0 var(--u-border), 0 10px 20px rgba(37, 43, 92, .1); transform: translateX(5px); }
 .match-word.is-selected .match-word-icon { background: var(--u-color); }
@@ -1117,6 +1133,9 @@ body.modal-open { overflow: hidden; }
 .match-pic.is-matched { border-color: #9FE3BF; background: #F0FBF5; box-shadow: none; }
 .match-pic.is-matched .pic-art { opacity: .55; transform: scale(.9); }
 .pic-art { display: flex; align-items: center; justify-content: center; transition: transform .25s, opacity .25s; }
+.match-pic.has-word { flex-direction: column; gap: 2px; padding: 6px 6px 4px; }
+.pic-word { max-width: 100%; font-family: var(--font-en); font-size: 12.5px; font-weight: 800; line-height: 1.1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.match-pic.is-matched .pic-word { opacity: .6; }
 .pic-check { position: absolute; top: -8px; right: -8px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 3px solid #fff; border-radius: 50%; background: #2FBE7A; color: #fff; font-size: 16px; font-weight: 900; box-shadow: 0 4px 10px rgba(47, 190, 122, .3); animation: popIn .28s ease both; }
 .match-hint { min-height: 28px; margin-top: 14px; font-size: 14px; font-weight: 800; line-height: 1.6; color: var(--muted); text-align: center; }
 
@@ -1130,6 +1149,7 @@ body.modal-open { overflow: hidden; }
 .flash-visual-static .word-emoji.xl { font-size: clamp(72px, 10vw, 96px); }
 .flash-visual-static .word-swatch.xl { width: 94px; height: 94px; }
 .flash-visual-static .word-number.xl { font-size: clamp(86px, 11vw, 112px); }
+.flash-visual-static .word-letter.xl { font-size: clamp(58px, 7.6vw, 74px); }
 .speak-sentence { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 530px; margin: 2px 0 0; padding: 10px 16px; border-radius: 16px; background: rgba(255, 255, 255, .78); }
 .speak-sentence strong { font-family: var(--font-en); font-size: 17px; font-weight: 900; color: var(--ink); }
 .speak-sentence small { font-size: 12.5px; font-weight: 600; color: var(--muted); }
@@ -1215,6 +1235,7 @@ body.modal-open { overflow: hidden; }
   .word-emoji.xl { font-size: 86px; }
   .word-swatch.xl { width: 104px; height: 104px; }
   .word-number.xl { font-size: 104px; }
+  .word-letter.xl { font-size: 72px; }
   .visual-speaker { right: 0; bottom: 4px; width: 38px; height: 38px; font-size: 16px; }
   .flash-word { font-size: 42px; }
   .flash-phonetic { margin-bottom: 13px; font-size: 16px; }
@@ -1222,6 +1243,9 @@ body.modal-open { overflow: hidden; }
   .sentence-box { gap: 9px; padding: 10px 12px; }
   .sentence-icon { width: 34px; height: 34px; font-size: 16px; }
   .sentence-text strong { font-size: 16px; }
+  .example-box { gap: 9px; margin-bottom: 8px; padding: 8px 12px; }
+  .example-emoji { width: 36px; height: 36px; font-size: 21px; }
+  .example-text strong { font-size: 17px; }
   .learn-controls { flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   .learn-controls .btn { flex: 1 1 0; min-width: 0; min-height: 50px; padding: 8px 10px; font-size: 14.5px; white-space: normal; line-height: 1.25; }
   .pager-dots { order: 3; flex: 1 1 100%; }
@@ -1239,6 +1263,7 @@ body.modal-open { overflow: hidden; }
   .word-emoji.lg { font-size: 48px; }
   .word-swatch.lg { width: 62px; height: 62px; }
   .word-number.lg { font-size: 58px; }
+  .word-letter.lg { font-size: 42px; }
   .option-check { width: 32px; height: 32px; font-size: 17px; }
   .option-cross { width: 25px; height: 25px; font-size: 12px; }
   .quiz-foot { margin-top: 11px; font-size: 12.5px; }
@@ -1250,6 +1275,8 @@ body.modal-open { overflow: hidden; }
   .match-words { gap: 8px; }
   .match-word { justify-content: center; min-height: 58px; padding: 8px 6px; border-radius: 16px; text-align: center; }
   .match-word-text { font-size: clamp(15px, 4.6vw, 20px); overflow-wrap: normal; word-break: normal; }
+  .match-word.is-letter .match-word-text { font-size: 26px; }
+  .pic-word { font-size: 11.5px; }
   .match-word-icon { display: none; }
   .match-word.is-selected { transform: translateY(-2px); }
   .match-pic-grid { gap: 8px; }
@@ -1261,6 +1288,7 @@ body.modal-open { overflow: hidden; }
   .flash-visual-static .word-emoji.xl { font-size: 74px; }
   .flash-visual-static .word-swatch.xl { width: 82px; height: 82px; }
   .flash-visual-static .word-number.xl { font-size: 82px; }
+  .flash-visual-static .word-letter.xl { font-size: 58px; }
   .speak-panel { margin-top: 14px; }
   .mic-btn { width: 78px; height: 78px; font-size: 32px; }
   .mic-label { min-height: 44px; margin: 14px 0 8px; font-size: 13.5px; }
@@ -1283,7 +1311,16 @@ body.modal-open { overflow: hidden; }
   .result-actions-row { flex-wrap: wrap; }
 }
 @media (max-width: 380px) {
+  .focus-inner { gap: 6px; }
+  .focus-unit-icon { display: none; }
+  .focus-title { flex: 1 1 auto; gap: 0; overflow: hidden; }
+  .focus-title > div { max-width: 100%; }
+  .focus-title strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  .focus-title small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; }
+  .focus-progress { flex: 0 0 auto; gap: 6px; }
   .match-word-text { font-size: 15px; }
+  .match-word.is-letter .match-word-text { font-size: 23px; }
+  .pic-word { font-size: 10.5px; }
   .match-board { gap: 8px; padding: 11px 8px 12px; }
   .match-pic { min-height: 76px; }
   .option-card { min-height: 128px; }

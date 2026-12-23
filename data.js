@@ -1,5 +1,5 @@
 /* 英语小星球 · 学习内容数据
- * 8 颗主题星球，66 个小学入门高频词。
+ * 12 颗主题星球：26 个英文字母（4 颗字母星球）+ 66 个小学入门高频词（8 颗主题星球）。
  * 发音由浏览器语音合成实时朗读，不需要任何外部音频文件。
  */
 const STAGES = [
@@ -10,6 +10,60 @@ const STAGES = [
 ];
 
 const UNITS = [
+  {
+    id: 'letters-ag', name: '字母星球 A–G', en: 'Letters A–G', icon: '🔤', kind: 'letters',
+    color: '#4A9FF5', dark: '#1E6BB8', soft: '#EAF5FF', border: '#C6E4FF',
+    blurb: '认识 A 到 G 的大小写和例词', sticker: '🔤', stickerName: '字母启蒙徽章',
+    words: [
+      { id: 'letter-a', kind: 'letter', en: 'A', lower: 'a', zh: '字母 A', phonetic: '/eɪ/', visual: 'letter', color: '#FF6B6B', emoji: '🍎', exampleEn: 'apple', exampleZh: '苹果', sentence: 'A is for apple.', sentenceZh: 'A 代表 apple（苹果）。' },
+      { id: 'letter-b', kind: 'letter', en: 'B', lower: 'b', zh: '字母 B', phonetic: '/biː/', visual: 'letter', color: '#FF9F43', emoji: '⚽', exampleEn: 'ball', exampleZh: '球', sentence: 'B is for ball.', sentenceZh: 'B 代表 ball（球）。' },
+      { id: 'letter-c', kind: 'letter', en: 'C', lower: 'c', zh: '字母 C', phonetic: '/siː/', visual: 'letter', color: '#E0A100', emoji: '🐱', exampleEn: 'cat', exampleZh: '猫', sentence: 'C is for cat.', sentenceZh: 'C 代表 cat（猫）。' },
+      { id: 'letter-d', kind: 'letter', en: 'D', lower: 'd', zh: '字母 D', phonetic: '/diː/', visual: 'letter', color: '#27B574', emoji: '🐶', exampleEn: 'dog', exampleZh: '狗', sentence: 'D is for dog.', sentenceZh: 'D 代表 dog（狗）。' },
+      { id: 'letter-e', kind: 'letter', en: 'E', lower: 'e', zh: '字母 E', phonetic: '/iː/', visual: 'letter', color: '#1FA9BC', emoji: '🥚', exampleEn: 'egg', exampleZh: '鸡蛋', sentence: 'E is for egg.', sentenceZh: 'E 代表 egg（鸡蛋）。' },
+      { id: 'letter-f', kind: 'letter', en: 'F', lower: 'f', zh: '字母 F', phonetic: '/ef/', visual: 'letter', color: '#3B82F6', emoji: '🐟', exampleEn: 'fish', exampleZh: '鱼', sentence: 'F is for fish.', sentenceZh: 'F 代表 fish（鱼）。' },
+      { id: 'letter-g', kind: 'letter', en: 'G', lower: 'g', zh: '字母 G', phonetic: '/dʒiː/', visual: 'letter', color: '#7459F5', emoji: '🍇', exampleEn: 'grape', exampleZh: '葡萄', sentence: 'G is for grape.', sentenceZh: 'G 代表 grape（葡萄）。' }
+    ]
+  },
+  {
+    id: 'letters-hn', name: '字母星球 H–N', en: 'Letters H–N', icon: '📚', kind: 'letters',
+    color: '#8E6BF5', dark: '#5335B8', soft: '#F1EDFF', border: '#DAD0FF',
+    blurb: 'H 到 N，边听边认大小写', sticker: '📚', stickerName: '字母小书虫',
+    words: [
+      { id: 'letter-h', kind: 'letter', en: 'H', lower: 'h', zh: '字母 H', phonetic: '/eɪtʃ/', visual: 'letter', color: '#B155E8', emoji: '👒', exampleEn: 'hat', exampleZh: '帽子', sentence: 'H is for hat.', sentenceZh: 'H 代表 hat（帽子）。' },
+      { id: 'letter-i', kind: 'letter', en: 'I', lower: 'i', zh: '字母 I', phonetic: '/aɪ/', visual: 'letter', color: '#E555A8', emoji: '🍦', exampleEn: 'ice cream', exampleZh: '冰淇淋', sentence: 'I is for ice cream.', sentenceZh: 'I 代表 ice cream（冰淇淋）。' },
+      { id: 'letter-j', kind: 'letter', en: 'J', lower: 'j', zh: '字母 J', phonetic: '/dʒeɪ/', visual: 'letter', color: '#F0645A', emoji: '🧃', exampleEn: 'juice', exampleZh: '果汁', sentence: 'J is for juice.', sentenceZh: 'J 代表 juice（果汁）。' },
+      { id: 'letter-k', kind: 'letter', en: 'K', lower: 'k', zh: '字母 K', phonetic: '/keɪ/', visual: 'letter', color: '#FF9F43', emoji: '🪁', exampleEn: 'kite', exampleZh: '风筝', sentence: 'K is for kite.', sentenceZh: 'K 代表 kite（风筝）。' },
+      { id: 'letter-l', kind: 'letter', en: 'L', lower: 'l', zh: '字母 L', phonetic: '/el/', visual: 'letter', color: '#27B574', emoji: '🦁', exampleEn: 'lion', exampleZh: '狮子', sentence: 'L is for lion.', sentenceZh: 'L 代表 lion（狮子）。' },
+      { id: 'letter-m', kind: 'letter', en: 'M', lower: 'm', zh: '字母 M', phonetic: '/em/', visual: 'letter', color: '#1FA9BC', emoji: '🌙', exampleEn: 'moon', exampleZh: '月亮', sentence: 'M is for moon.', sentenceZh: 'M 代表 moon（月亮）。' },
+      { id: 'letter-n', kind: 'letter', en: 'N', lower: 'n', zh: '字母 N', phonetic: '/en/', visual: 'letter', color: '#3B82F6', emoji: '👃', exampleEn: 'nose', exampleZh: '鼻子', sentence: 'N is for nose.', sentenceZh: 'N 代表 nose（鼻子）。' }
+    ]
+  },
+  {
+    id: 'letters-ot', name: '字母星球 O–T', en: 'Letters O–T', icon: '🔠', kind: 'letters',
+    color: '#F06292', dark: '#B32E5C', soft: '#FFF0F5', border: '#FFD0DF',
+    blurb: 'O 到 T，跟着节奏读字母', sticker: '🎵', stickerName: '字母歌唱家',
+    words: [
+      { id: 'letter-o', kind: 'letter', en: 'O', lower: 'o', zh: '字母 O', phonetic: '/oʊ/', visual: 'letter', color: '#FF9138', emoji: '🍊', exampleEn: 'orange', exampleZh: '橙子', sentence: 'O is for orange.', sentenceZh: 'O 代表 orange（橙子）。' },
+      { id: 'letter-p', kind: 'letter', en: 'P', lower: 'p', zh: '字母 P', phonetic: '/piː/', visual: 'letter', color: '#7459F5', emoji: '🐼', exampleEn: 'panda', exampleZh: '熊猫', sentence: 'P is for panda.', sentenceZh: 'P 代表 panda（熊猫）。' },
+      { id: 'letter-q', kind: 'letter', en: 'Q', lower: 'q', zh: '字母 Q', phonetic: '/kjuː/', visual: 'letter', color: '#B155E8', emoji: '👸', exampleEn: 'queen', exampleZh: '女王', sentence: 'Q is for queen.', sentenceZh: 'Q 代表 queen（女王）。' },
+      { id: 'letter-r', kind: 'letter', en: 'R', lower: 'r', zh: '字母 R', phonetic: '/ɑːr/', visual: 'letter', color: '#E555A8', emoji: '🐰', exampleEn: 'rabbit', exampleZh: '兔子', sentence: 'R is for rabbit.', sentenceZh: 'R 代表 rabbit（兔子）。' },
+      { id: 'letter-s', kind: 'letter', en: 'S', lower: 's', zh: '字母 S', phonetic: '/es/', visual: 'letter', color: '#E0A100', emoji: '☀️', exampleEn: 'sun', exampleZh: '太阳', sentence: 'S is for sun.', sentenceZh: 'S 代表 sun（太阳）。' },
+      { id: 'letter-t', kind: 'letter', en: 'T', lower: 't', zh: '字母 T', phonetic: '/tiː/', visual: 'letter', color: '#F0645A', emoji: '🐯', exampleEn: 'tiger', exampleZh: '老虎', sentence: 'T is for tiger.', sentenceZh: 'T 代表 tiger（老虎）。' }
+    ]
+  },
+  {
+    id: 'letters-uz', name: '字母星球 U–Z', en: 'Letters U–Z', icon: '🔡', kind: 'letters',
+    color: '#E8A317', dark: '#946000', soft: '#FFF7E0', border: '#FFE3A6',
+    blurb: 'U 到 Z，集齐 26 个字母', sticker: '🏅', stickerName: '字母小冠军',
+    words: [
+      { id: 'letter-u', kind: 'letter', en: 'U', lower: 'u', zh: '字母 U', phonetic: '/juː/', visual: 'letter', color: '#27B574', emoji: '☂️', exampleEn: 'umbrella', exampleZh: '雨伞', sentence: 'U is for umbrella.', sentenceZh: 'U 代表 umbrella（雨伞）。' },
+      { id: 'letter-v', kind: 'letter', en: 'V', lower: 'v', zh: '字母 V', phonetic: '/viː/', visual: 'letter', color: '#3B82F6', emoji: '🎻', exampleEn: 'violin', exampleZh: '小提琴', sentence: 'V is for violin.', sentenceZh: 'V 代表 violin（小提琴）。' },
+      { id: 'letter-w', kind: 'letter', en: 'W', lower: 'w', zh: '字母 W', phonetic: '/ˈdʌbəljuː/', visual: 'letter', color: '#1FA9BC', emoji: '🍉', exampleEn: 'watermelon', exampleZh: '西瓜', sentence: 'W is for watermelon.', sentenceZh: 'W 代表 watermelon（西瓜）。' },
+      { id: 'letter-x', kind: 'letter', en: 'X', lower: 'x', zh: '字母 X', phonetic: '/eks/', visual: 'letter', color: '#7459F5', emoji: '📦', exampleEn: 'box', exampleZh: '盒子', sentence: 'X is for box.', sentenceZh: 'X 代表 box（盒子）。' },
+      { id: 'letter-y', kind: 'letter', en: 'Y', lower: 'y', zh: '字母 Y', phonetic: '/waɪ/', visual: 'letter', color: '#E555A8', emoji: '🪀', exampleEn: 'yo-yo', exampleZh: '溜溜球', sentence: 'Y is for yo-yo.', sentenceZh: 'Y 代表 yo-yo（溜溜球）。' },
+      { id: 'letter-z', kind: 'letter', en: 'Z', lower: 'z', zh: '字母 Z', phonetic: '/ziː/', visual: 'letter', color: '#A8684A', emoji: '🦓', exampleEn: 'zebra', exampleZh: '斑马', sentence: 'Z is for zebra.', sentenceZh: 'Z 代表 zebra（斑马）。' }
+    ]
+  },
   {
     id: 'colors', name: '颜色星球', en: 'Colors', icon: '🎨',
     color: '#FF7B6B', dark: '#C94836', soft: '#FFF0EC', border: '#FFD3CA',
@@ -136,6 +190,7 @@ const UNITS = [
 
 /* 成长惊喜徽章：完成特定的小成就即可解锁 */
 const BONUS_STICKERS = [
+  { id: 'alphabet', emoji: '👑', name: '字母小博士', desc: '点亮全部 4 颗字母星球', color: '#5C8DFF', soft: '#EEF4FF', dark: '#1E4FA8' },
   { id: 'first-day', emoji: '🎯', name: '启航徽章', desc: '第一次达成每日小目标', color: '#FF9F43', soft: '#FFF4E2', dark: '#A85B00' },
   { id: 'speaker', emoji: '🎤', name: '开口小勇士', desc: '完成一次「开口说」', color: '#E4589A', soft: '#FDEFF6', dark: '#A62D69' },
   { id: 'streak3', emoji: '🔥', name: '坚持小星星', desc: '连续 3 天达成每日目标', color: '#FF6B5E', soft: '#FFF0EE', dark: '#B43A2F' },
