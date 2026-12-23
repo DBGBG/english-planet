@@ -24,6 +24,12 @@
     ? WRITING_LETTERS : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   const WRITING_GUIDE_CFG = (typeof WRITING_GUIDE !== 'undefined' && WRITING_GUIDE && typeof WRITING_GUIDE === 'object')
     ? WRITING_GUIDE : { passRatio: 0.78, rewardStars: 1 };
+  const COURSE_LEVELS_LIST = typeof COURSE_LEVELS !== 'undefined' && Array.isArray(COURSE_LEVELS) ? COURSE_LEVELS : [];
+  const LEVEL_MAP = Object.fromEntries(COURSE_LEVELS_LIST.map((l) => [l.id, l]));
+  const LEVEL_OF_UNIT = Object.fromEntries(COURSE_LEVELS_LIST.flatMap((l) => l.unitIds.map((id) => [id, l])));
+  const REVIEW_INTERVALS_LIST = typeof REVIEW_INTERVALS !== 'undefined' && Array.isArray(REVIEW_INTERVALS) ? REVIEW_INTERVALS : [0, 1, 2, 4, 7, 15, 30];
+  const REVIEW_MAX_ITEMS = typeof REVIEW_MAX === 'number' ? REVIEW_MAX : 8;
+  const REVIEW_GRADUATE_AT = typeof REVIEW_GRADUATE === 'number' ? REVIEW_GRADUATE : 3;
   const WRITING_COLORS = [
     { color: '#5B54E8', soft: '#EEECFF', dark: '#3F38BE' },
     { color: '#E4589A', soft: '#FDEFF6', dark: '#A62D69' },
@@ -120,6 +126,8 @@
       stars: 0,
       units,
       writing: {},
+      mistakes: {},
+      review: { done: 0, correct: 0, lastAt: 0, dailyBonusDate: '' },
       daily: {},
       goalDays: [],
       bonus: {},
@@ -176,6 +184,31 @@
       });
     }
     s.writing = writing;
+
+    const mistakes = {};
+    if (raw.mistakes && typeof raw.mistakes === 'object') {
+      Object.entries(raw.mistakes).forEach(([key, val]) => {
+        if (!WORD_MAP[key] || !val || typeof val !== 'object') return;
+        const [kUnit, kWord] = key.split(':');
+        mistakes[key] = {
+          unitId: kUnit,
+          wordId: kWord,
+          count: Math.max(1, Number(val.count) || 1),
+          reviews: Math.max(0, Number(val.reviews) || 0),
+          stage: typeof val.stage === 'string' ? val.stage.slice(0, 16) : 'listen',
+          lastAt: Number(val.lastAt) || 0,
+          nextAt: Number(val.nextAt) || 0
+        };
+      });
+    }
+    s.mistakes = mistakes;
+    const rawReview = raw.review && typeof raw.review === 'object' ? raw.review : {};
+    s.review = {
+      done: Math.max(0, Number(rawReview.done) || 0),
+      correct: Math.max(0, Number(rawReview.correct) || 0),
+      lastAt: Number(rawReview.lastAt) || 0,
+      dailyBonusDate: typeof rawReview.dailyBonusDate === 'string' ? rawReview.dailyBonusDate : ''
+    };
 
     if (raw.daily && typeof raw.daily === 'object') {
       Object.entries(raw.daily).forEach(([key, val]) => {
@@ -330,6 +363,147 @@
     const letters = unit.words.map((w) => String(w.en || '').toUpperCase()).filter((x) => LETTERS_A_Z.includes(x));
     if (!letters.length) return null;
     return { done: letters.filter(isWritingLetterDone).length, total: letters.length };
+  }
+
+  /* =====================================================
+     课程分层、错词本与间隔复习
+     ===================================================== */
+  function mistakeKey(unitId, wordId) { return `${unitId}:${wordId}`; }
+
+  function addMistake(unitId, wordId, stage) {
+    const key = mistakeKey(unitId, wordId);
+    if (!WORD_MAP[key]) return false;
+    const now = Date.now();
+    const prev = state.mistakes[key];
+    const rec = prev || { unitId, wordId, count: 0, reviews: 0, stage: stage || 'listen', lastAt: 0, nextAt: 0 };
+    rec.count += 1;
+    rec.reviews = 0;
+    rec.stage = stage || rec.stage;
+    rec.lastAt = now;
+    rec.nextAt = prev ? now + DAY_MS : now;
+    state.mistakes[key] = rec;
+    saveState();
+    return true;
+  }
+
+  function mistakeList() {
+    return Object.values(state.mistakes).sort((a, b) => a.nextAt - b.nextAt || b.count - a.count);
+  }
+
+  function dueMistakes() {
+    const now = Date.now();
+    return mistakeList().filter((m) => m.nextAt <= now).slice(0, REVIEW_MAX_ITEMS);
+  }
+
+  function reviewAnswer(rec, correct) {
+    const now = Date.now();
+    state.review.done += 1;
+    state.review.lastAt = now;
+    let graduated = false;
+    if (correct) {
+      state.review.correct += 1;
+      rec.reviews = (Number(rec.reviews) || 0) + 1;
+      if (rec.reviews >= REVIEW_GRADUATE_AT) {
+        delete state.mistakes[mistakeKey(rec.unitId, rec.wordId)];
+        graduated = true;
+      } else {
+        const step = Math.min(rec.reviews, REVIEW_INTERVALS_LIST.length - 1);
+        rec.nextAt = now + REVIEW_INTERVALS_LIST[step] * DAY_MS;
+      }
+    } else {
+      rec.reviews = 0;
+      rec.count = (Number(rec.count) || 0) + 1;
+      rec.nextAt = now + DAY_MS;
+    }
+    rec.lastAt = now;
+    saveState();
+    return graduated;
+  }
+
+  function levelUnits(levelId) {
+    const level = LEVEL_MAP[levelId];
+    return level ? level.unitIds.map((id) => UNIT_MAP[id]).filter(Boolean) : [];
+  }
+
+  function levelProgress(levelId) {
+    const level = LEVEL_MAP[levelId];
+    if (!level) return null;
+    const units = levelUnits(levelId);
+    const stagesDone = units.reduce((sum, u) => sum + stageDoneCount(u.id), 0);
+    const stagesTotal = units.length * STAGES.length;
+    const completeUnits = units.filter((u) => isUnitComplete(u.id)).length;
+    const mastery = units.reduce((sum, u) => sum + state.units[u.id].bestStars, 0);
+    const passages = units.filter((u) => u.passage && state.units[u.id].passageDone).length;
+    const next = units.find((u) => !isUnitComplete(u.id)) || units[0] || null;
+    const nextStage = next ? (nextIncompleteStage(next.id) || 'learn') : null;
+    const pct = stagesTotal ? Math.round(((stagesDone / stagesTotal) * 0.7 + (completeUnits / units.length) * 0.3) * 100) : 0;
+    return {
+      level, units, stagesDone, stagesTotal, completeUnits, mastery,
+      masteryTotal: units.length * 3, passages, next, nextStage, pct,
+      allDone: units.length > 0 && completeUnits === units.length
+    };
+  }
+
+  function pctOf(a, b) { return b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0; }
+  function dimLevel(score) {
+    if (score >= 80) return '棒极了';
+    if (score >= 40) return '稳步成长';
+    if (score > 0) return '刚刚起步';
+    return '还没开始';
+  }
+
+  function sixDimensions() {
+    const letterUnits = levelUnits('letter');
+    const phonicsUnits = levelUnits('phonics');
+    const themeUnits = levelUnits('theme');
+    const sumStage = (list) => list.reduce((sum, u) => sum + stageDoneCount(u.id), 0);
+    const sumMastery = (list) => list.reduce((sum, u) => sum + state.units[u.id].bestStars, 0);
+    const sumPassage = (list) => list.filter((u) => u.passage && state.units[u.id].passageDone).length;
+    const listenDone = UNITS.filter((u) => state.units[u.id].stages.listen);
+    const speakDone = UNITS.filter((u) => state.units[u.id].stages.speak).length;
+
+    const letterScore = Math.round(
+      pctOf(sumStage(letterUnits), letterUnits.length * 4) * 0.45
+      + pctOf(sumMastery(letterUnits), letterUnits.length * 3) * 0.25
+      + pctOf(writingLettersDoneCount(), LETTERS_A_Z.length) * 0.30
+    );
+    const phonicsScore = Math.round(
+      pctOf(sumStage(phonicsUnits), phonicsUnits.length * 4) * 0.50
+      + pctOf(sumMastery(phonicsUnits), phonicsUnits.length * 3) * 0.35
+      + pctOf(sumPassage(phonicsUnits), phonicsUnits.length) * 0.15
+    );
+    const vocabScore = Math.round(
+      pctOf(sumStage(themeUnits), themeUnits.length * 4) * 0.45
+      + pctOf(sumMastery(themeUnits), themeUnits.length * 3) * 0.30
+      + pctOf(sumPassage(themeUnits), themeUnits.length) * 0.25
+    );
+    const listenScore = pctOf(
+      listenDone.reduce((sum, u) => sum + state.units[u.id].best.listen, 0),
+      listenDone.reduce((sum, u) => sum + u.words.length, 0)
+    );
+    const speakScore = Math.round(pctOf(speakDone, UNITS.length) * 0.55 + pctOf(dialogueDoneCount(), UNITS.length) * 0.45);
+    const readWriteScore = Math.round(pctOf(sumPassage(UNITS), UNITS.length) * 0.55 + pctOf(writingCasesDoneCount(), LETTERS_A_Z.length * 2) * 0.45);
+
+    return [
+      { key: 'letters', label: '字母认知', emoji: '🔤', color: '#4A9FF5', score: letterScore,
+        detail: `4 关进度 ${sumStage(letterUnits)}/${letterUnits.length * 4} · 描红 ${writingLettersDoneCount()}/${LETTERS_A_Z.length}`,
+        advice: '多听字母名和字母音，再在「四线三格」里描几遍，大小写会记得更牢。' },
+      { key: 'phonics', label: '自然拼读', emoji: '🧩', color: '#35B87A', score: phonicsScore,
+        detail: `拼读 4 关 ${sumStage(phonicsUnits)}/${phonicsUnits.length * 4} · 语篇 ${sumPassage(phonicsUnits)}/${phonicsUnits.length}`,
+        advice: '从「拼读星球 a」开始，点「慢慢读」听 c + at = cat，拆开拼一拼更好记。' },
+      { key: 'vocab', label: '词汇积累', emoji: '🍎', color: '#F08A3C', score: vocabScore,
+        detail: `主题 4 关 ${sumStage(themeUnits)}/${themeUnits.length * 4} · 语篇 ${sumPassage(themeUnits)}/${themeUnits.length}`,
+        advice: '挑孩子最喜欢的主题星球玩一玩，把 apple、dog 这些词带到吃饭和出门时说。' },
+      { key: 'listen', label: '听力辨音', emoji: '👂', color: '#2BA8D9', score: listenScore,
+        detail: `已完成「听一听」${listenDone.length} 关 · 一次听对率 ${listenScore}%`,
+        advice: '听不清就多点几次小喇叭，先听熟再选，不用急着答。' },
+      { key: 'speak', label: '开口表达', emoji: '🎤', color: '#E4589A', score: speakScore,
+        detail: `「开口说」${speakDone}/${UNITS.length} 关 · 小对话 ${dialogueDoneCount()}/${UNITS.length}`,
+        advice: '和家长分角色演一演小对话，敢开口、愿意模仿，比读得准更重要。' },
+      { key: 'readwrite', label: '阅读书写', emoji: '📖', color: '#8A63E8', score: readWriteScore,
+        detail: `小语篇 ${passageDoneCount()}/${UNITS.length} 篇 · 描红 ${writingCasesDoneCount()}/${LETTERS_A_Z.length * 2} 笔`,
+        advice: '每天读一篇小语篇、描一个字母，读错或写歪都没关系，坚持就很长出本领。' }
+    ];
   }
 
   /* 徽章：满足条件时发放并返回新解锁的徽章 */
@@ -602,8 +776,9 @@
   }
 
   /* 运行期状态 */
-  const app = { view: 'home', modal: null, lesson: null, result: null, enter: false, rwTab: 'read' };
+  const app = { view: 'home', modal: null, lesson: null, result: null, enter: false, rwTab: 'read', review: null, levelFilter: 'all' };
   const dialoguePlayer = { token: 0, active: false, unitId: null, timer: null };
+  let reviewTimer = null;
   const passagePlayer = { token: 0, active: false, unitId: null, timer: null };
   const writingCtx = { active: false, letter: null, caseKey: null, canvas: null, ctx: null, guide: null, mask: null, hit: null, targetCount: 0, hitCount: 0, strokes: [], last: null, drawing: false, completed: false };
   let activeRecognition = null;
@@ -731,6 +906,37 @@
       </article>`;
   }
 
+  function renderLevelSection() {
+    if (!COURSE_LEVELS_LIST.length) return '';
+    const cards = COURSE_LEVELS_LIST.map((lv, i) => {
+      const p = levelProgress(lv.id);
+      const style = `--lv-color:${lv.color};--lv-soft:${lv.soft};--lv-dark:${lv.dark}`;
+      const nextText = p.allDone
+        ? '这一层都点亮啦，可以再复习'
+        : `下一站：${p.next.name} · ${STAGE_MAP[p.nextStage].name}`;
+      return `
+        <button type="button" class="level-card ${p.allDone ? 'is-done' : ''}" style="${style}"
+          data-action="pick-level" data-level="${lv.id}" aria-label="查看${esc(lv.name)}，完成 ${p.completeUnits}/${p.units.length} 颗星球">
+          <div class="level-card-top">
+            <span class="level-step">第 ${i + 1} 层</span>
+            <span class="level-count">${p.completeUnits}/${p.units.length} 颗</span>
+          </div>
+          <div class="level-card-head"><span class="level-icon" aria-hidden="true">${lv.icon}</span><h3>${esc(lv.name)}</h3></div>
+          <p class="level-goal">${esc(lv.goal)}</p>
+          <div class="level-bar" aria-hidden="true"><span style="width:${p.pct}%"></span></div>
+          <p class="level-next">${esc(nextText)} <span aria-hidden="true">→</span></p>
+        </button>`;
+    }).join('');
+    return `
+      <section class="level-section" aria-labelledby="level-title">
+        <div class="section-heading">
+          <div><p class="eyebrow dark">✨ 分层学习路线</p><h2 id="level-title">一步一步，慢慢长大</h2></div>
+          <p class="section-sub">字母启蒙 → 自然拼读 → 主题拓展；不锁内容，喜欢哪颗星球都可以先去</p>
+        </div>
+        <div class="level-grid">${cards}</div>
+      </section>`;
+  }
+
   function renderHome() {
     const rec = getRecommended();
     const goal = state.settings.dailyGoal;
@@ -742,6 +948,10 @@
     const tip = TIPS[Math.floor(Date.now() / DAY_MS) % TIPS.length];
     const stickerCount = getStickerCount();
     const totalStickers = UNITS.length + BONUS_STICKERS.length;
+    const dueCount = dueMistakes().length;
+    const mistakeTotal = mistakeList().length;
+    const levelFilter = ['all', 'letter', 'phonics', 'theme'].includes(app.levelFilter) ? app.levelFilter : 'all';
+    const shownUnits = levelFilter === 'all' ? UNITS : levelUnits(levelFilter);
     const ctaText = rec.allDone ? '再去复习' : rec.hasProgress ? '继续探险' : '开始探险';
     const ctaSub = rec.allDone
       ? `所有星球都点亮啦，今天复习：${rec.unit.name} · ${STAGE_MAP[rec.stage].name}`
@@ -798,6 +1008,25 @@
             </section>
           </div>
 
+          <section class="review-promo ${dueCount ? 'has-due' : ''}" aria-label="错词小复习入口">
+            <div class="review-promo-art" aria-hidden="true">🔁</div>
+            <div class="review-promo-text">
+              <p class="eyebrow dark">错词本 · 间隔复习</p>
+              <h2>${dueCount ? `有 ${dueCount} 个词等着再遇见` : mistakeTotal ? '错词本都复习过啦' : '错词本干干净净，真棒！'}</h2>
+              <p>${dueCount
+                ? '听错、配错的词会隔一两天再回来，连续答对 3 次就毕业；多答对几次，它就变成老朋友啦。'
+                : mistakeTotal
+                  ? `错词本里还有 ${mistakeTotal} 个词在慢慢巩固，过几天会再来看看它们。`
+                  : '认真听、慢慢选，遇到不熟的词也没关系，它会陪你多练几次。'}</p>
+            </div>
+            <div class="review-promo-actions">
+              <button class="btn ${dueCount ? 'btn-sun' : 'btn-ghost'}" data-action="start-review" ${dueCount ? '' : 'disabled'}>
+                <span aria-hidden="true">${dueCount ? '🔁' : '✨'}</span> ${dueCount ? '开始复习' : '暂无待复习'}
+              </button>
+              ${mistakeTotal ? `<span class="review-promo-count">错词本 ${mistakeTotal} 个 · 已复习 ${state.review.done} 次</span>` : ''}
+            </div>
+          </section>
+
           <section class="rw-promo" aria-label="读写乐园入口">
             <div class="rw-promo-art" aria-hidden="true">📖✏️</div>
             <div class="rw-promo-text">
@@ -811,12 +1040,20 @@
             </div>
           </section>
 
+          ${renderLevelSection()}
+
           <section class="units-section" aria-labelledby="units-title">
             <div class="section-heading">
               <div><p class="eyebrow dark">学习地图</p><h2 id="units-title">选一颗星球，开始探险</h2></div>
-              <p class="section-sub">${UNITS.length} 颗主题星球 · ${LETTER_TOTAL} 个字母 + ${PHONICS_TOTAL} 个拼读词 + ${WORD_TOTAL} 个常用词</p>
+              <p class="section-sub">${levelFilter === 'all'
+                ? `${UNITS.length} 颗主题星球 · ${LETTER_TOTAL} 个字母 + ${PHONICS_TOTAL} 个拼读词 + ${WORD_TOTAL} 个常用词`
+                : `${esc(LEVEL_MAP[levelFilter].name)} · 显示 ${shownUnits.length} 颗星球`}</p>
             </div>
-            <div class="unit-grid">${UNITS.map(renderUnitCard).join('')}</div>
+            <div class="level-filters" role="group" aria-label="按课程层级筛选星球">
+              <button type="button" class="level-filter ${levelFilter === 'all' ? 'is-active' : ''}" data-action="filter-level" data-level="all" aria-pressed="${levelFilter === 'all'}">全部 ${UNITS.length}</button>
+              ${COURSE_LEVELS_LIST.map((lv) => `<button type="button" class="level-filter ${levelFilter === lv.id ? 'is-active' : ''}" data-action="filter-level" data-level="${lv.id}" aria-pressed="${levelFilter === lv.id}"><span aria-hidden="true">${lv.icon}</span> ${esc(lv.name.replace('层', ''))} ${lv.unitIds.length}</button>`).join('')}
+            </div>
+            <div class="unit-grid">${shownUnits.map(renderUnitCard).join('')}</div>
           </section>
         </main>
         ${renderBottomNav('home')}
@@ -998,6 +1235,230 @@
   }
 
   /* =====================================================
+     错词本 · 间隔复习
+     ===================================================== */
+  function clearReviewTimer() {
+    if (reviewTimer) { clearTimeout(reviewTimer); reviewTimer = null; }
+  }
+
+  function buildReviewOptions(rec) {
+    const target = wordOf(rec.unitId, rec.wordId);
+    if (!target) return [];
+    const unit = UNIT_MAP[rec.unitId];
+    let pool = unit ? unit.words.filter((w) => w.id !== rec.wordId) : [];
+    if (pool.length < 3) {
+      const extra = UNITS.flatMap((u) => u.words).filter((w) => w.id !== rec.wordId && w.kind === target.kind && !pool.some((p) => p.id === w.id));
+      pool = pool.concat(extra);
+    }
+    return shuffle([target, ...shuffle(pool).slice(0, 3)]).map((w) => w.id);
+  }
+
+  function startReview() {
+    const queue = dueMistakes();
+    clearReviewTimer();
+    stopDialoguePlay();
+    stopPassagePlay();
+    stopWritingSession();
+    cleanupLesson();
+    clearConfetti();
+    app.modal = null;
+    renderModal();
+    app.lesson = null;
+    app.result = null;
+    app.enter = false;
+    app.view = 'review';
+    if (!queue.length) {
+      app.review = { queue: [], empty: true, finished: true };
+      render();
+      scrollLessonTop();
+      return;
+    }
+    app.review = {
+      queue, index: 0, options: buildReviewOptions(queue[0]),
+      locked: false, solved: false, firstTry: true, wrong: [],
+      feedback: null, finished: false, rightCount: 0, graduated: 0,
+      dailyBonus: 0, goalBonus: 0, newStickers: []
+    };
+    render();
+    scrollLessonTop();
+    const first = wordOf(queue[0].unitId, queue[0].wordId);
+    if (first) speakWord(first);
+  }
+
+  function answerReview(btn) {
+    const S = app.review;
+    if (!S || S.finished || S.locked || S.solved) return;
+    const rec = S.queue[S.index];
+    if (!rec) return;
+    const pickedId = btn.dataset.word;
+    const w = wordOf(rec.unitId, rec.wordId);
+    if (!w) return;
+    const letterUnit = isLetterUnit(UNIT_MAP[rec.unitId]);
+    if (pickedId === rec.wordId) {
+      const graduated = reviewAnswer(rec, S.firstTry);
+      S.solved = true;
+      S.locked = true;
+      S.rightCount += 1;
+      if (graduated) S.graduated += 1;
+      S.feedback = {
+        type: 'correct', emoji: graduated ? '🎓' : '🎉',
+        html: graduated
+          ? `太棒啦！<strong>${esc(wordHeading(w))}</strong> 连续答对 3 次，从错词本毕业啦！`
+          : S.firstTry
+            ? `答对啦！<strong>${esc(wordHeading(w))}</strong> 又熟悉了一点，过几天再见面～`
+            : `答对啦！这个词明天还会来陪你再练一次，没关系～`
+      };
+      sfx.correct();
+      render();
+      speakWord(w);
+      const cur = S.index;
+      clearReviewTimer();
+      reviewTimer = setTimeout(() => {
+        reviewTimer = null;
+        if (app.review === S && S.index === cur && !S.finished) reviewNext();
+      }, 1500);
+    } else {
+      S.firstTry = false;
+      if (!S.wrong.includes(pickedId)) S.wrong.push(pickedId);
+      reviewAnswer(rec, false);
+      S.feedback = { type: 'wrong', emoji: '💛', html: letterUnit
+        ? '不是这个字母哦，再听一遍，仔细看看～'
+        : '不是这个哦，再听一遍，仔细看看～' };
+      sfx.wrong();
+      render();
+    }
+  }
+
+  function reviewNext() {
+    const S = app.review;
+    if (!S || S.finished) return;
+    clearReviewTimer();
+    if (S.index >= S.queue.length - 1) { finishReview(); return; }
+    S.index += 1;
+    S.options = buildReviewOptions(S.queue[S.index]);
+    S.locked = false;
+    S.solved = false;
+    S.firstTry = true;
+    S.wrong = [];
+    S.feedback = null;
+    render();
+    scrollLessonTop();
+    const w = wordOf(S.queue[S.index].unitId, S.queue[S.index].wordId);
+    if (w) speakWord(w);
+  }
+
+  function finishReview() {
+    const S = app.review;
+    if (!S || S.finished) return;
+    clearReviewTimer();
+    const key = todayKey();
+    if (state.review.dailyBonusDate !== key && S.rightCount > 0) {
+      state.review.dailyBonusDate = key;
+      const day = ensureDaily();
+      state.stars += 1;
+      day.stars += 1;
+      const goalJustMet = markGoalIfNeeded();
+      S.dailyBonus = 1;
+      S.goalBonus = goalJustMet ? 3 : 0;
+      S.newStickers = evaluateBonuses();
+      pruneDaily();
+      saveState();
+    }
+    S.finished = true;
+    render();
+    scrollLessonTop();
+    if (S.dailyBonus) { sfx.finish(); launchConfetti(); }
+  }
+
+  function renderReview() {
+    const S = app.review;
+    const entering = app.enter ? 'screen-enter' : '';
+    const topbar = `
+      <div class="review-topbar">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="go-home"><span aria-hidden="true">←</span> 回到探险地图</button>
+        <span class="review-topbar-tag">🔁 错词小复习 · 答错也没关系</span>
+      </div>`;
+    let body = '';
+    if (!S || S.empty || (S.finished && !S.queue.length)) {
+      body = `
+        <div class="card review-empty">
+          <span class="done-emoji" aria-hidden="true">✨</span>
+          <h1>错词本干干净净</h1>
+          <p>今天没有要复习的词啦。继续去探险地图玩一玩，遇到不熟的词，啵啵会悄悄帮你记下来～</p>
+          <button type="button" class="btn btn-primary btn-lg" data-action="go-home">🗺️ 回探险地图</button>
+        </div>`;
+    } else if (S.finished) {
+      const stickerHTML = S.newStickers && S.newStickers.length
+        ? `<div class="new-stickers"><p>🎉 新收集的贴纸</p><div class="new-sticker-list">${S.newStickers.map((s) => `<span class="new-sticker"><span aria-hidden="true">${s.emoji}</span>${esc(s.name)}</span>`).join('')}</div></div>`
+        : '';
+      body = `
+        <div class="card review-done">
+          <span class="done-emoji" aria-hidden="true">🎉</span>
+          <h1>复习完成啦，真棒！</h1>
+          <p>这一轮遇见了 ${S.queue.length} 个词，答对 ${S.rightCount} 个${S.graduated ? `，其中 ${S.graduated} 个从错词本毕业啦` : ''}。多遇见几次，它们就会变成老朋友。</p>
+          <div class="done-rewards">
+            ${S.dailyBonus ? '<span class="done-reward is-star">⭐ 今日复习 +1 颗星</span>' : '<span class="done-reward is-soft">今天已经领过复习小星星，温故知新也很棒 ✨</span>'}
+            ${S.goalBonus ? '<span class="done-reward is-goal">🎯 今日目标达成 +3⭐</span>' : ''}
+          </div>
+          ${stickerHTML}
+          <div class="dialogue-actions done-actions"><button type="button" class="btn btn-ghost" data-action="start-review">🔁 再练一轮</button></div>
+          <button type="button" class="btn btn-primary btn-lg btn-block" data-action="go-home">完成，回到探险地图 →</button>
+        </div>`;
+    } else {
+      const rec = S.queue[S.index];
+      const w = wordOf(rec.unitId, rec.wordId);
+      const unit = UNIT_MAP[rec.unitId];
+      const letterUnit = isLetterUnit(unit);
+      const phonicsUnit = isPhonicsUnit(unit);
+      const fb = S.feedback;
+      const fbHTML = fb
+        ? `<span class="fb-emoji" aria-hidden="true">${fb.emoji}</span><span>${fb.html}</span>`
+        : `<span class="fb-emoji" aria-hidden="true">👂</span><span>点小喇叭听一听，再选出${letterUnit ? '对应的字母' : phonicsUnit ? '对应的拼读词' : '对应的图片'}吧！</span>`;
+      const options = S.options.map((id) => {
+        const opt = wordOf(rec.unitId, id);
+        if (!opt) return '';
+        const isCorrect = S.solved && id === rec.wordId;
+        const isWrong = !isCorrect && S.wrong.includes(id);
+        const cls = isCorrect ? 'is-correct' : isWrong ? 'is-wrong' : '';
+        const disabled = S.locked || S.solved || isWrong;
+        return `
+          <button type="button" class="option-card ${letterUnit ? 'is-letter' : ''} ${phonicsUnit ? 'is-phonics' : ''} ${cls}"
+            data-action="review-answer" data-word="${id}" ${disabled ? 'disabled' : ''}
+            aria-label="${esc(letterUnit ? `字母选项：${wordHeading(opt)}` : phonicsUnit ? `拼读词选项：${esc(opt.en)}` : `图片选项：${esc(opt.zh)}`)}${isWrong ? '，不是这个' : ''}">
+            <span class="option-art">${wordVisual(opt, 'lg')}</span>
+            <span class="option-label">${wordLabelHTML(opt)}</span>
+            ${isCorrect ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
+            ${isWrong ? '<span class="option-cross" aria-hidden="true">✕</span>' : ''}
+          </button>`;
+      }).join('');
+      body = `
+        <div class="card review-card">
+          <div class="review-progress"><span>第 ${S.index + 1} / ${S.queue.length} 个词</span><span>来自 ${esc(unit.name)}</span></div>
+          <div class="quiz-prompt">
+            <button type="button" class="big-speaker" data-action="review-speak" aria-label="再听一遍发音">🔊</button>
+            <div class="prompt-main"><strong>${letterUnit ? 'Which letter?' : phonicsUnit ? 'Which word?' : 'What is it?'}</strong><small>听一听，选出${letterUnit ? '正确的字母' : phonicsUnit ? '对应的拼读词' : '对应的图片'}；没听清可以多点几次</small></div>
+          </div>
+          <div class="feedback-bar ${fb ? 'is-' + fb.type : ''}" role="status" aria-live="polite">${fbHTML}</div>
+          <div class="option-grid">${options}</div>
+          <p class="quiz-foot">答错也没关系，这个词过一天会再来陪你练；连续答对 3 次就从错词本毕业啦。</p>
+          <div class="review-foot">
+            <button type="button" class="btn btn-ghost" data-action="go-home">先回地图</button>
+            ${S.solved ? '<button type="button" class="btn btn-primary" data-action="review-next">下一个 →</button>' : ''}
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="top-shell" data-view="review">
+        ${renderHeader('home')}
+        <main id="main" class="container page ${entering}">
+          ${topbar}
+          ${body}
+        </main>
+        ${renderBottomNav('home')}
+      </div>`;
+  }
+
+  /* =====================================================
      家长中心
      ===================================================== */
   function getLastSevenDays() {
@@ -1048,6 +1509,35 @@
     }).join('');
   }
 
+  function renderSixRadar(dims) {
+    const cx = 190;
+    const cy = 146;
+    const R = 88;
+    const point = (i, ratio) => {
+      const ang = (-90 + i * 60) * Math.PI / 180;
+      return [cx + Math.cos(ang) * R * ratio, cy + Math.sin(ang) * R * ratio];
+    };
+    const rings = [0.33, 0.66, 1].map((r) => {
+      const pts = dims.map((_, i) => point(i, r).map((n) => n.toFixed(1)).join(',')).join(' ');
+      return `<polygon points="${pts}" class="radar-ring ${r === 1 ? 'is-outer' : ''}"/>`;
+    }).join('');
+    const axes = dims.map((_, i) => {
+      const [x, y] = point(i, 1);
+      return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="radar-axis"/>`;
+    }).join('');
+    const shape = dims.map((d, i) => point(i, Math.max(0.04, d.score / 100)).map((n) => n.toFixed(1)).join(',')).join(' ');
+    const dots = dims.map((d, i) => {
+      const [x, y] = point(i, Math.max(0.04, d.score / 100));
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${d.color}" stroke="#fff" stroke-width="2"/>`;
+    }).join('');
+    const labels = dims.map((d, i) => {
+      const [x, y] = point(i, 1.24);
+      const anchor = Math.abs(x - cx) < 12 ? 'middle' : x > cx ? 'start' : 'end';
+      return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${anchor}" class="radar-label">${d.emoji} ${esc(d.label)}</text>`;
+    }).join('');
+    return `<svg class="six-radar" viewBox="0 0 380 300" role="img" aria-label="六维能力雷达图：${esc(dims.map((d) => `${d.label} ${d.score} 分`).join('，'))}">${rings}${axes}<polygon points="${shape}" class="radar-shape"/>${dots}${labels}</svg>`;
+  }
+
   function renderParent() {
     const week = getLastSevenDays();
     const weekSessions = week.reduce((sum, d) => sum + d.sessions, 0);
@@ -1055,6 +1545,29 @@
     const doneUnits = UNITS.filter((u) => isUnitComplete(u.id)).length;
     const streak = getStreak();
     const entering = app.enter ? 'screen-enter' : '';
+    const dims = sixDimensions();
+    const lowestDim = dims.slice().sort((a, b) => a.score - b.score)[0];
+    const avgScore = Math.round(dims.reduce((sum, d) => sum + d.score, 0) / dims.length);
+    const levelSummary = COURSE_LEVELS_LIST.map((lv) => {
+      const p = levelProgress(lv.id);
+      return `${lv.icon} ${esc(lv.name)} ${p.completeUnits}/${p.units.length}`;
+    }).join(' · ');
+    const mistakes = mistakeList();
+    const due = dueMistakes();
+    const dueKeys = new Set(due.map((m) => mistakeKey(m.unitId, m.wordId)));
+    const reviewRate = state.review.done ? Math.round(state.review.correct / state.review.done * 100) : 0;
+    const mistakeRows = mistakes.slice(0, 6).map((m) => {
+      const w = wordOf(m.unitId, m.wordId);
+      if (!w) return '';
+      const isDue = dueKeys.has(mistakeKey(m.unitId, m.wordId));
+      const stageName = m.stage === 'match' ? '连一连' : '听一听';
+      return `
+        <div class="mistake-row">
+          <span class="mr-emoji" aria-hidden="true">${wordVisual(w, 'sm')}</span>
+          <span class="mr-word"><strong>${esc(wordHeading(w))}</strong><small>${esc(w.zh)} · ${stageName}错过 ${m.count} 次</small></span>
+          <span class="mr-status ${isDue ? 'is-due' : ''}">${isDue ? '今天可复习' : '过几天再来'}</span>
+        </div>`;
+    }).join('');
     const maxSessions = Math.max(1, ...week.map((d) => d.sessions));
     const bars = week.map((d) => {
       const pct = d.sessions === 0 ? 8 : Math.max(16, Math.round(d.sessions / maxSessions * 100));
@@ -1111,6 +1624,44 @@
             <div class="report-card"><span class="report-ico" style="--r-soft:#E7FAF7" aria-hidden="true">📖</span><div class="report-meta"><span class="report-value">${passageDoneCount()}<small>/ ${UNITS.length} 篇</small></span><span class="report-label">小语篇读完</span></div></div>
             <div class="report-card"><span class="report-ico" style="--r-soft:#F1EBFF" aria-hidden="true">✍️</span><div class="report-meta"><span class="report-value">${writingLettersDoneCount()}<small>/ ${LETTERS_A_Z.length} 个</small></span><span class="report-label">字母描红完成</span></div></div>
             <div class="report-card"><span class="report-ico" style="--r-soft:#FFF4E2" aria-hidden="true">🎖️</span><div class="report-meta"><span class="report-value">${getStickerCount()}<small>/ ${UNITS.length + BONUS_STICKERS.length} 枚</small></span><span class="report-label">贴纸已收集</span></div></div>
+          </section>
+
+          <section class="card six-report" aria-labelledby="six-report-title">
+            <div class="card-heading">
+              <div><p class="eyebrow dark">📊 六维评价报告</p><h2 id="six-report-title">孩子的能力小画像</h2></div>
+              <span class="soft-tag">综合成长指数 ${avgScore} / 100</span>
+            </div>
+            <div class="six-body">
+              <div class="six-chart">${renderSixRadar(dims)}</div>
+              <div class="six-dims">
+                ${dims.map((d) => `
+                  <div class="dim-row">
+                    <div class="dim-top"><span><em aria-hidden="true">${d.emoji}</em> ${esc(d.label)}</span><strong style="color:${d.color}">${d.score}<small> 分</small></strong></div>
+                    <div class="dim-bar" aria-hidden="true"><span style="width:${d.score}%;background:${d.color}"></span></div>
+                    <small>${esc(d.detail)} · ${dimLevel(d.score)}</small>
+                  </div>`).join('')}
+              </div>
+            </div>
+            <div class="six-foot">
+              <p><strong>分层进度：</strong>${levelSummary}</p>
+              <p><strong>陪学建议：</strong>${lowestDim ? esc(lowestDim.advice) : '每天陪孩子玩 10 分钟，慢慢来就好。'}</p>
+              <small>评价只根据本设备上的闯关、对话、语篇与描红记录自动计算，用来鼓励孩子，不是考试或排名。</small>
+            </div>
+          </section>
+
+          <section class="card mistake-report" aria-labelledby="mistake-report-title">
+            <div class="card-heading">
+              <div><p class="eyebrow dark">🔁 错词本 · 间隔复习</p><h2 id="mistake-report-title">再遇见一次，就更熟啦</h2></div>
+              <button type="button" class="btn btn-primary btn-sm" data-action="start-review" ${due.length ? '' : 'disabled'}>${due.length ? '🔁 带孩子复习' : '✨ 暂无待复习'}</button>
+            </div>
+            <div class="mistake-stats">
+              <div><strong>${due.length}<small> 个</small></strong><span>今天可复习</span></div>
+              <div><strong>${mistakes.length}<small> 个</small></strong><span>错词本里</span></div>
+              <div><strong>${state.review.done}<small> 次</small></strong><span>累计复习</span></div>
+              <div><strong>${reviewRate}<small>%</small></strong><span>复习答对率</span></div>
+            </div>
+            ${mistakeRows ? `<div class="mistake-list">${mistakeRows}</div>` : '<p class="mistake-empty">错词本现在是空的，说明孩子学得很稳；听错或配错的词会自动收进来，过一两天陪孩子再练一练。</p>'}
+            ${mistakes.length > 6 ? `<p class="mistake-more">还有 ${mistakes.length - 6} 个词在错词本里，复习时会自动安排～</p>` : ''}
           </section>
 
           <div class="parent-columns">
@@ -2784,6 +3335,7 @@
     else sub = r.firstTryCorrect > 0
       ? `你跟着啵啵读完了 ${n} 个${noun}，其中 ${r.firstTryCorrect} 个被麦克风听懂啦！敢大声开口，你就是最棒的。`
       : `你跟着啵啵读完了 ${n} 个${noun}，敢大声开口就是最棒的！下次可以试试点麦克风读一读哦。`;
+    if (r.mistakeCount) sub += ` 本关有 ${r.mistakeCount} 次不熟的词，已经悄悄放进「错词本」，过一两天陪孩子再练一练就好。`;
     const chips = [
       `<span class="reward-chip star-chip">⭐ +${r.totalStars} 颗星</span>`,
       r.goalJustMet ? '<span class="reward-chip goal-chip">🎯 今日目标达成 +3⭐</span>'
@@ -2839,6 +3391,7 @@
             <div class="result-actions">
               ${nextBtn}
               <div class="result-actions-row">
+                ${dueMistakes().length ? `<button type="button" class="btn btn-ghost" data-action="start-review">🔁 复习错词</button>` : ''}
                 ${unit.dialogue ? `<button type="button" class="btn btn-ghost" data-action="open-dialogue" data-unit="${unit.id}">💬 演小对话${dlgDone ? ' ✓' : ''}</button>` : ''}
                 <button type="button" class="btn btn-ghost" data-action="retry-stage">🔄 再玩一次</button>
                 <button type="button" class="btn btn-ghost" data-action="go-home">🗺️ 回到地图</button>
@@ -2978,6 +3531,7 @@
     } else {
       q.firstTry = false;
       if (!q.wrong.includes(pickedId)) q.wrong.push(pickedId);
+      if (addMistake(l.unitId, q.wordId, 'listen')) l.mistakeCount = (l.mistakeCount || 0) + 1;
       const picked = wordOf(l.unitId, pickedId);
       S.feedback = { type: 'wrong', emoji: '💛', html: letterUnit
         ? `不是 ${esc(wordHeading(picked))} 哦，再听一遍，仔细看看字母～`
@@ -3034,6 +3588,8 @@
     } else {
       S.mistake.add(wordId);
       S.mistake.add(picId);
+      if (addMistake(l.unitId, wordId, 'match')) l.mistakeCount = (l.mistakeCount || 0) + 1;
+      if (addMistake(l.unitId, picId, 'match')) l.mistakeCount = (l.mistakeCount || 0) + 1;
       S.wrongWord = wordId;
       S.wrongPic = picId;
       S.selectedWord = null;
@@ -3182,7 +3738,8 @@
       next,
       firstTryCorrect,
       total: n,
-      wasStageDone
+      wasStageDone,
+      mistakeCount: l.mistakeCount || 0
     };
     render();
     scrollLessonTop();
@@ -3264,12 +3821,15 @@
     stopDialoguePlay();
     stopPassagePlay();
     stopWritingSession();
+    clearReviewTimer();
     cleanupLesson();
     state = defaultState();
     state.childName = keepName;
     state.settings = keepSettings;
     app.lesson = null;
     app.result = null;
+    app.review = null;
+    app.levelFilter = 'all';
     app.modal = null;
     saveState();
     navigate('home');
@@ -3284,6 +3844,7 @@
     if (!root) return;
     let html = '';
     if (app.view === 'lesson' && app.lesson) html = renderLesson();
+    else if (app.view === 'review') html = renderReview();
     else if (app.view === 'readwrite') html = renderReadWrite();
     else if (app.view === 'stickers') html = renderStickers();
     else if (app.view === 'parent') html = renderParent();
@@ -3293,13 +3854,15 @@
   }
 
   function navigate(view) {
-    if (!['home', 'readwrite', 'stickers', 'parent'].includes(view)) view = 'home';
+    if (!['home', 'readwrite', 'stickers', 'parent', 'review'].includes(view)) view = 'home';
     clearConfetti();
+    clearReviewTimer();
     stopDialoguePlay();
     stopPassagePlay();
     stopWritingSession();
     cleanupLesson();
     app.modal = null;
+    app.review = null;
     app.view = view;
     app.lesson = null;
     app.result = null;
@@ -3313,7 +3876,8 @@
   function handleAction(action, el) {
     const quiet = action === 'listen-answer' || action === 'match-word' || action === 'match-pic' || action === 'speak-mic' || action === 'replay-audio' || action === 'speak-current' || action === 'speak-sentence' || action === 'speak-example'
       || action === 'speak-slow' || action === 'dialogue-line' || action === 'dialogue-step-line' || action === 'dialogue-play-all' || action === 'dialogue-mode' || action === 'dialogue-prev' || action === 'dialogue-next'
-      || action === 'passage-sentence' || action === 'passage-play-all' || action === 'speak-writing-letter';
+      || action === 'passage-sentence' || action === 'passage-play-all' || action === 'speak-writing-letter'
+      || action === 'review-speak' || action === 'review-answer' || action === 'review-next';
     if (!quiet) sfx.click();
     switch (action) {
       case 'nav': navigate(el.dataset.view); break;
@@ -3412,6 +3976,32 @@
         navigate('readwrite');
         break;
       }
+      case 'pick-level': {
+        const level = el.dataset.level;
+        if (!LEVEL_MAP[level]) break;
+        app.levelFilter = level;
+        render();
+        try { document.getElementById('units-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        catch (err) { scrollLessonTop(); }
+        break;
+      }
+      case 'filter-level': {
+        const level = el.dataset.level;
+        app.levelFilter = level === 'all' || LEVEL_MAP[level] ? level : 'all';
+        render();
+        break;
+      }
+      case 'start-review': startReview(); break;
+      case 'review-speak': {
+        const S = app.review;
+        if (S && !S.finished && S.queue[S.index]) {
+          const w = wordOf(S.queue[S.index].unitId, S.queue[S.index].wordId);
+          if (w) speakWord(w);
+        }
+        break;
+      }
+      case 'review-answer': answerReview(el); break;
+      case 'review-next': reviewNext(); break;
       case 'rw-tab': {
         app.rwTab = el.dataset.tab === 'write' ? 'write' : 'read';
         render();

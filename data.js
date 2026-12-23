@@ -341,6 +341,40 @@ const WRITING_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const WRITING_GUIDE = { passRatio: 0.78, rewardStars: 1 };
 
 
+/* =========================================================
+   课程分层：字母启蒙 → 自然拼读 → 主题拓展
+   三层是循序渐进的推荐路线，不锁内容，孩子随时可以自由挑选星球。
+   ========================================================= */
+const COURSE_LEVELS = [
+  {
+    id: 'letter', name: '字母启蒙层', en: 'Letter Foundations', icon: '🌱',
+    color: '#4A9FF5', soft: '#EAF5FF', dark: '#1E6BB8',
+    goal: '认识 26 个字母的大小写、字母名和字母音',
+    desc: '先和 A–Z 做朋友，会听、会认、会描，稳稳迈出第一步。',
+    unitIds: ['letters-ag', 'letters-hn', 'letters-ot', 'letters-uz']
+  },
+  {
+    id: 'phonics', name: '自然拼读层', en: 'Phonics Start', icon: '🧩',
+    color: '#35B87A', soft: '#E8FAF0', dark: '#137A4C',
+    goal: '把声母和韵母拼起来，读出 40 个短元音 CVC 词',
+    desc: '学会 c + at = cat，自己拼出人生第一批英语单词。',
+    unitIds: ['phonics-a', 'phonics-e', 'phonics-i', 'phonics-o', 'phonics-u']
+  },
+  {
+    id: 'theme', name: '主题拓展层', en: 'Theme Vocabulary', icon: '🚀',
+    color: '#F08A3C', soft: '#FFF2E4', dark: '#A8520E',
+    goal: '在颜色、动物、校园、美食等生活场景里认识 66 个常用词',
+    desc: '把单词带回生活，读小语篇、演小对话，开心开口说。',
+    unitIds: ['colors', 'animals', 'fruits', 'numbers', 'body', 'family', 'school', 'food']
+  }
+];
+
+/* 错词本与间隔复习：答错后按天间隔再次出现，连续答对 3 次就毕业 */
+const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30];
+const REVIEW_MAX = 8;
+const REVIEW_GRADUATE = 3;
+
+
 const STAGES = [
   { id: 'learn', name: '学一学', icon: '📖', desc: '听发音，认单词', color: '#6C63FF' },
   { id: 'listen', name: '听一听', icon: '👂', desc: '听单词，选图片', color: '#2BA8D9' },
@@ -795,6 +829,8 @@ const TIPS = [
   { title: '小对话演起来', body: '点开每颗星球的小对话，家长演啵啵、孩子演自己，开口说起来更自然。' },
   { title: '读一篇小故事', body: '「读写乐园」里每颗星球都有一篇小语篇，先一句一句听，再试着答对小问答。' },
   { title: '手指也能写字', body: '在四线三格里用手指沿着浅粉色的字母慢慢描，描满就有小星星，写歪也没关系。' },
+  { title: '一步一步往上走', body: '先认字母，再拼短词，然后读主题小语篇；也可以跳着玩，喜欢哪颗星球就先去哪颗。' },
+  { title: '错词是好朋友', body: '听错、配错的词会悄悄进「错词本」，隔一两天再遇见它，连续答对三次就毕业啦。' },
   { title: '夸努力，不夸聪明', body: '“你刚才读了三遍，真坚持！”会让孩子更愿意继续尝试。' }
 ];
 

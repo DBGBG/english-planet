@@ -1,7 +1,7 @@
 /* 英语小星球 · Service Worker
  * 静态资源缓存优先，页面导航网络优先（离线时回退到缓存），让重复打开更快、离线也能玩。
  */
-const CACHE_NAME = 'english-planet-v5';
+const CACHE_NAME = 'english-planet-v6';
 const CORE_ASSETS = [
   './',
   './index.html',
