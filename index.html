@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5C55E8">
+  <meta name="description" content="英语小星球：为小学入学前的孩子设计的快乐英语启蒙游戏。听发音、选图片、配配对、开口说，每天 10 分钟玩着爱上英语。">
+  <title>英语小星球 · 快乐启蒙英语</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="英语小星球">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <!-- 啵啵：英语小星球的圆滚滚小向导 -->
+  <svg class="svg-defs" aria-hidden="true" focusable="false" width="0" height="0">
+    <symbol id="bobo" viewBox="0 0 240 240">
+      <defs>
+        <radialGradient id="boboBody" cx="35%" cy="28%" r="82%">
+          <stop offset="0" stop-color="#FFF6B8"/>
+          <stop offset=".55" stop-color="#FFD45E"/>
+          <stop offset="1" stop-color="#FFAE38"/>
+        </radialGradient>
+        <linearGradient id="boboRing" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stop-color="#FF9AC2"/>
+          <stop offset=".5" stop-color="#C292FF"/>
+          <stop offset="1" stop-color="#8A7BFF"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="120" cy="218" rx="58" ry="10" fill="#1B155C" opacity=".16"/>
+      <path d="M25 128 C25 100 67 86 120 86 C173 86 215 100 215 128" fill="none" stroke="url(#boboRing)" stroke-width="13" stroke-linecap="round"/>
+      <path d="M122 58 C120 42 131 32 145 28" fill="none" stroke="#F2B23A" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="150" cy="25" r="10" fill="#FF7FA8" stroke="#fff" stroke-width="3"/>
+      <circle cx="120" cy="120" r="66" fill="url(#boboBody)"/>
+      <ellipse cx="95" cy="86" rx="25" ry="12" fill="#FFF9D6" opacity=".65" transform="rotate(-22 95 86)"/>
+      <ellipse cx="97" cy="117" rx="8.5" ry="11" fill="#2A235F"/>
+      <ellipse cx="143" cy="117" rx="8.5" ry="11" fill="#2A235F"/>
+      <circle cx="100" cy="113" r="3.2" fill="#fff"/>
+      <circle cx="146" cy="113" r="3.2" fill="#fff"/>
+      <ellipse cx="77" cy="138" rx="11" ry="7" fill="#FF8A8A" opacity=".65"/>
+      <ellipse cx="163" cy="138" rx="11" ry="7" fill="#FF8A8A" opacity=".65"/>
+      <path d="M106 139 Q120 155 134 139" fill="none" stroke="#2A235F" stroke-width="6" stroke-linecap="round"/>
+      <path d="M25 128 C45 157 83 170 120 170 C157 170 195 157 215 128" fill="none" stroke="url(#boboRing)" stroke-width="13" stroke-linecap="round"/>
+      <path d="M32 131 C52 154 86 164 120 164 C152 164 186 154 206 132" fill="none" stroke="#FFE0EE" stroke-width="3.5" stroke-linecap="round" opacity=".9"/>
+      <path d="M202 62 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z" fill="#FFE27A"/>
+      <path d="M42 70 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z" fill="#FFFFFF" opacity=".9"/>
+    </symbol>
+  </svg>
+
+  <div id="app"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+  <div id="confetti-root" class="confetti-root" aria-hidden="true"></div>
+
+  <noscript>
+    <div style="padding:32px;text-align:center;font-family:sans-serif;">
+      英语小星球需要开启 JavaScript 才能运行，请在浏览器设置中允许 JavaScript 后刷新页面。
+    </div>
+  </noscript>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
