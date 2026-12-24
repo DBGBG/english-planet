@@ -30,6 +30,7 @@
   const REVIEW_INTERVALS_LIST = typeof REVIEW_INTERVALS !== 'undefined' && Array.isArray(REVIEW_INTERVALS) ? REVIEW_INTERVALS : [0, 1, 2, 4, 7, 15, 30];
   const REVIEW_MAX_ITEMS = typeof REVIEW_MAX === 'number' ? REVIEW_MAX : 8;
   const REVIEW_GRADUATE_AT = typeof REVIEW_GRADUATE === 'number' ? REVIEW_GRADUATE : 3;
+  const WRITING_STROKES_MAP = typeof WRITING_STROKES !== 'undefined' && WRITING_STROKES ? WRITING_STROKES : {};
   const WRITING_COLORS = [
     { color: '#5B54E8', soft: '#EEECFF', dark: '#3F38BE' },
     { color: '#E4589A', soft: '#FDEFF6', dark: '#A62D69' },
@@ -780,7 +781,9 @@
   const dialoguePlayer = { token: 0, active: false, unitId: null, timer: null };
   let reviewTimer = null;
   const passagePlayer = { token: 0, active: false, unitId: null, timer: null };
-  const writingCtx = { active: false, letter: null, caseKey: null, canvas: null, ctx: null, guide: null, mask: null, hit: null, targetCount: 0, hitCount: 0, strokes: [], last: null, drawing: false, completed: false };
+  const theaterPlayer = { token: 0, active: false, timer: null, unitId: null, kind: null };
+  const writingCtx = { active: false, letter: null, caseKey: null, canvas: null, ctx: null, guide: null, mask: null, hit: null, targetCount: 0, hitCount: 0, strokes: [], last: null, drawing: false, completed: false, paths: [], glyphBox: null };
+  const writingAnim = { token: 0, active: false, hideInk: false, raf: null, timer: null, paths: [], strokeIdx: 0, pointIdx: 0, lastTime: 0 };
   let activeRecognition = null;
 
   /* =====================================================
@@ -1258,6 +1261,7 @@
     clearReviewTimer();
     stopDialoguePlay();
     stopPassagePlay();
+    stopTheater();
     stopWritingSession();
     cleanupLesson();
     clearConfetti();
@@ -1943,7 +1947,7 @@
     const dlg = unit && unit.dialogue;
     if (!dlg || !Array.isArray(dlg.lines) || !dlg.lines.length) return '';
     const lines = dlg.lines;
-    const mode = m.mode === 'play' || m.mode === 'done' ? m.mode : 'read';
+    const mode = m.mode === 'play' || m.mode === 'done' || m.mode === 'theater' ? m.mode : 'read';
     const index = Math.max(0, Math.min(lines.length - 1, Number(m.index) || 0));
     const us = state.units[unit.id];
     const done = !!(us && us.dialogueDone);
@@ -1958,8 +1962,9 @@
         </div>
       </div>`;
     const tabs = mode === 'done' ? '' : `
-      <div class="dialogue-tabs" role="group" aria-label="小对话玩法">
+      <div class="dialogue-tabs is-three" role="group" aria-label="小对话玩法">
         <button type="button" class="dialogue-tab ${mode === 'read' ? 'is-active' : ''}" data-action="dialogue-mode" data-mode="read" aria-pressed="${mode === 'read'}"><span aria-hidden="true">📖</span> 听一听</button>
+        <button type="button" class="dialogue-tab ${mode === 'theater' ? 'is-active' : ''}" data-action="theater-open" aria-pressed="${mode === 'theater'}"><span aria-hidden="true">🎬</span> 跟读剧场</button>
         <button type="button" class="dialogue-tab ${mode === 'play' ? 'is-active' : ''}" data-action="dialogue-mode" data-mode="play" aria-pressed="${mode === 'play'}"><span aria-hidden="true">🎭</span> 演一演</button>
       </div>`;
     let body = '';
@@ -1978,9 +1983,10 @@
         <div class="dialogue-lines">${rows}</div>
         <div class="dialogue-actions">
           <button type="button" class="btn btn-ghost" data-action="dialogue-play-all" aria-label="连播全部对话"><span aria-hidden="true">▶</span> 连播全部</button>
+          <button type="button" class="btn btn-ghost" data-action="theater-open"><span aria-hidden="true">🎬</span> 跟读剧场</button>
           <button type="button" class="btn btn-primary btn-lg" data-action="dialogue-mode" data-mode="play"><span aria-hidden="true">🎭</span> 演一演</button>
         </div>
-        <p class="dialogue-tip">点任意一句听听怎么读，也可以「连播全部」；听熟了就和家长一起「演一演」吧！</p>`;
+        <p class="dialogue-tip">点任意一句听听怎么读，也可以「连播全部」；想一句一句跟着读，就打开「跟读剧场」吧！</p>`;
     } else if (mode === 'play') {
       const ln = lines[index];
       const isBobo = ln.who === 'bobo';
@@ -2013,6 +2019,8 @@
           <button type="button" class="btn btn-primary btn-lg roleplay-next" data-action="dialogue-next">${nextLabel}</button>
         </div>
         <p class="dialogue-tip">${isBobo ? '啵啵的台词由家长（或点读）来演，孩子认真听就好。' : '孩子读的时候，多夸夸「敢开口」；读不准也没关系，点「听这句」再跟一遍。'}</p>`;
+    } else if (mode === 'theater') {
+      body = renderTheaterBody(m);
     } else {
       const rw = m.reward || {};
       const rewards = [
@@ -2067,6 +2075,8 @@
       pruneDaily();
       saveState();
     }
+    stopDialoguePlay();
+    stopTheater();
     app.modal = {
       type: 'dialogue', unitId: unit.id, mode: 'done', index: 0,
       speaking: null, playing: false,
@@ -2167,7 +2177,7 @@
     const psg = unit && unit.passage;
     if (!psg || !Array.isArray(psg.sentences) || !psg.sentences.length) return '';
     const isDone = !!(state.units[unit.id] && state.units[unit.id].passageDone);
-    const mode = m.mode === 'done' ? 'done' : 'read';
+    const mode = m.mode === 'done' || m.mode === 'theater' ? m.mode : 'read';
     const style = `--u-color:${unit.color};--u-dark:${unit.dark};--u-soft:${unit.soft};--u-border:${unit.border}`;
     const head = `
       <div class="modal-head dialogue-head passage-head">
@@ -2209,6 +2219,7 @@
           <div class="psg-lines">${rows}</div>
           <div class="passage-actions">
             <button type="button" class="btn btn-ghost" data-action="passage-play-all" aria-label="连播全文"><span aria-hidden="true">▶</span> 连播全文</button>
+            <button type="button" class="btn btn-ghost" data-action="theater-open"><span aria-hidden="true">🎬</span> 跟读剧场</button>
           </div>
         </div>
         <div class="psg-quiz">
@@ -2217,7 +2228,9 @@
           <div class="psg-options" role="group" aria-label="小问答选项">${options}</div>
           <p class="psg-feedback" role="status" aria-live="polite">${esc(feedback)}</p>
         </div>
-        <p class="dialogue-tip">先一句一句听，也可以「连播全文」；遇到不会的词，猜一猜就好，答错再试一次没问题。</p>`;
+        <p class="dialogue-tip">先一句一句听，也可以「连播全文」；想一句一句跟着读，就打开「跟读剧场」，读完再来做小问答。</p>`;
+    } else if (mode === 'theater') {
+      body = renderTheaterBody(m);
     } else {
       const rw = m.reward || {};
       const rewards = [
@@ -2271,6 +2284,7 @@
       saveState();
     }
     stopPassagePlay();
+    stopTheater();
     app.modal = {
       type: 'passage', unitId: unit.id, mode: 'done',
       optionOrder: [], wrong: [], feedback: '', speaking: null, playing: false,
@@ -2281,6 +2295,113 @@
     if (first) {
       sfx.finish();
       launchConfetti();
+    }
+  }
+
+  /* =====================================================
+     跟读小剧场：逐句朗读 → 留白跟读 → 自动下一句
+     小对话和小语篇共用，没有计时和打分，只陪孩子慢慢说。
+     ===================================================== */
+  function theaterLines(m) {
+    const unit = m && UNIT_MAP[m.unitId];
+    if (!unit) return [];
+    if (m.type === 'dialogue') return (unit.dialogue && unit.dialogue.lines) || [];
+    return (unit.passage && unit.passage.sentences) || [];
+  }
+
+  function stopTheater() {
+    theaterPlayer.token += 1;
+    if (theaterPlayer.timer) { clearTimeout(theaterPlayer.timer); theaterPlayer.timer = null; }
+    const wasActive = theaterPlayer.active;
+    theaterPlayer.active = false;
+    theaterPlayer.unitId = null;
+    theaterPlayer.kind = null;
+    if (wasActive) speech.stop();
+    if (app.modal && app.modal.mode === 'theater') app.modal.theaterPlaying = false;
+  }
+
+  function renderTheaterBody(m) {
+    const lines = theaterLines(m);
+    if (!lines.length) return '';
+    const index = Math.max(0, Math.min(lines.length - 1, Number(m.index) || 0));
+    const line = lines[index];
+    const who = m.type === 'dialogue' && line.who === 'kid' ? 'kid' : 'bobo';
+    const name = who === 'kid' ? speakerName('kid') : '啵啵';
+    const dots = lines.map((_, i) => `<span class="rp-dot ${i === index ? 'is-current' : i < index ? 'is-done' : ''}"></span>`).join('');
+    const phase = m.theaterPhase || 'listen';
+    const hint = phase === 'repeat' ? '🎤 轮到你啦，跟着大声读一遍～没有计时，慢慢来。'
+      : phase === 'finishedLast' ? (m.type === 'dialogue'
+        ? '🎉 整段对话读完啦！点下面按钮，领取你的小星星。'
+        : '🎉 整篇小语篇读完啦！点下面按钮，去做个小问答吧。')
+        : phase === 'paused' ? '⏸ 已暂停，准备好就点「继续朗读」～'
+          : '🔊 仔细听啵啵读，听完会留一小会儿给你跟读。';
+    const last = index >= lines.length - 1;
+    const nextLabel = last
+      ? (m.type === 'dialogue' ? '🎉 演完啦，领小星星' : '🧠 读完啦，去做小问答')
+      : '我读好啦，下一句 →';
+    return `
+      <div class="theater-stage" data-line="${index}">
+        <div class="theater-top"><span class="theater-step">第 ${index + 1} / ${lines.length} 句</span><div class="roleplay-dots" aria-hidden="true">${dots}</div></div>
+        <div class="theater-scene is-${who} ${phase === 'repeat' ? 'is-repeat' : ''}">
+          <span class="theater-avatar" aria-hidden="true">${who === 'kid' ? '🧒' : '🪐'}</span>
+          <div class="theater-bubble">
+            <span class="theater-speaker">${esc(name)}${m.type === 'passage' ? ' · 读给你听' : ''}</span>
+            <strong class="theater-en">${esc(line.en)}</strong>
+            <span class="theater-zh">${esc(line.zh)}</span>
+          </div>
+        </div>
+        <p class="theater-hint" role="status" aria-live="polite">${esc(hint)}</p>
+        ${phase === 'repeat' ? '<div class="theater-repeat" aria-hidden="true"><span></span></div>' : ''}
+      </div>
+      <div class="dialogue-actions theater-actions">
+        <button type="button" class="btn btn-ghost" data-action="theater-replay"><span aria-hidden="true">🔊</span> 再听一遍</button>
+        <button type="button" class="btn btn-ghost" data-action="theater-toggle"><span aria-hidden="true">${m.theaterPlaying ? '⏸' : '▶'}</span> ${m.theaterPlaying ? '暂停' : '继续朗读'}</button>
+        <button type="button" class="btn btn-primary btn-lg theater-next" data-action="theater-next">${nextLabel}</button>
+      </div>
+      <p class="dialogue-tip">每句读完会停一小会儿给孩子跟读，没有计时、也不打分；想多听几遍就点「再听一遍」。</p>`;
+  }
+
+  function speakTheaterAt(unitId, kind, index, auto) {
+    const m = app.modal;
+    if (!m || m.type !== kind || m.mode !== 'theater') return;
+    const lines = theaterLines(m);
+    if (!lines.length) return;
+    if (theaterPlayer.timer) { clearTimeout(theaterPlayer.timer); theaterPlayer.timer = null; }
+    const token = ++theaterPlayer.token;
+    theaterPlayer.active = true;
+    theaterPlayer.unitId = unitId;
+    theaterPlayer.kind = kind;
+    const isCurrent = () => token === theaterPlayer.token
+      && !!app.modal && app.modal.type === kind && app.modal.mode === 'theater' && app.modal.unitId === unitId;
+    const i = Math.max(0, Math.min(lines.length - 1, Number(index) || 0));
+    m.index = i;
+    m.theaterPhase = 'listen';
+    m.theaterPlaying = true;
+    renderModal(true);
+    const started = speech.speak(lines[i].en, {
+      onend: () => {
+        if (token !== theaterPlayer.token || !isCurrent()) return;
+        theaterPlayer.active = false;
+        if (!auto || i >= lines.length - 1) {
+          m.theaterPlaying = false;
+          m.theaterPhase = auto ? 'finishedLast' : 'paused';
+          renderModal(true);
+          return;
+        }
+        m.theaterPhase = 'repeat';
+        renderModal(true);
+        theaterPlayer.timer = setTimeout(() => {
+          theaterPlayer.timer = null;
+          if (token !== theaterPlayer.token || !isCurrent()) return;
+          speakTheaterAt(unitId, kind, i + 1, true);
+        }, 1750);
+      }
+    });
+    if (!started) {
+      theaterPlayer.active = false;
+      m.theaterPlaying = false;
+      m.theaterPhase = 'paused';
+      renderModal(true);
     }
   }
 
@@ -2307,6 +2428,8 @@
 
   function measureGlyph(ctx, ch, size) {
     ctx.font = `900 ${size}px ${WRITE_FONT}`;
+    /* 统一按居中绘制测量：left / right 就是从锚点到墨迹左右两侧的距离 */
+    ctx.textAlign = 'center';
     const m = ctx.measureText(ch);
     return {
       asc: m.actualBoundingBoxAscent || size * 0.72,
@@ -2314,6 +2437,109 @@
       left: m.actualBoundingBoxLeft || size * 0.3,
       right: m.actualBoundingBoxRight || size * 0.3
     };
+  }
+
+  /* 将归一化笔顺映射到当前字母的书写带，并插值成平滑折线 */
+  function writingStrokePaths(letter, caseKey, box) {
+    const ch = caseKey === 'upper' ? letter : letter.toLowerCase();
+    const defs = WRITING_STROKES_MAP[ch];
+    if (!Array.isArray(defs) || !box) return [];
+    return defs.map((stroke) => {
+      if (!Array.isArray(stroke) || stroke.length < 2) return [];
+      const pts = stroke.map(([nx, ny]) => ({ x: box.left + nx * box.width, y: box.top + ny * box.height }));
+      const dense = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        const steps = Math.max(1, Math.ceil(dist / 8));
+        for (let s = 1; s <= steps; s++) {
+          dense.push({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps });
+        }
+      }
+      return dense;
+    }).filter((p) => p.length >= 2);
+  }
+
+  function traceStrokePaths(ctx, paths) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    paths.forEach((pts) => {
+      if (pts.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    });
+  }
+
+  function syncWritingDemoButton() {
+    const btn = document.querySelector('#modal-root [data-action="writing-demo"]');
+    if (!btn) return;
+    btn.classList.toggle('is-playing', writingAnim.active);
+    btn.innerHTML = writingAnim.active
+      ? '<span aria-hidden="true">⏹</span> 停止示范'
+      : '<span aria-hidden="true">▶️</span> 看笔顺';
+  }
+
+  function stopWritingDemo() {
+    writingAnim.token += 1;
+    const wasActive = writingAnim.active;
+    writingAnim.active = false;
+    writingAnim.hideInk = false;
+    if (writingAnim.raf) { cancelAnimationFrame(writingAnim.raf); writingAnim.raf = null; }
+    if (writingAnim.timer) { clearTimeout(writingAnim.timer); writingAnim.timer = null; }
+    syncWritingDemoButton();
+    if (wasActive) drawWritingFrame();
+  }
+
+  function startWritingDemo() {
+    const m = app.modal;
+    if (!m || m.type !== 'writing' || !writingCtx.active) return;
+    if (writingAnim.active) { stopWritingDemo(); return; }
+    const paths = writingCtx.paths;
+    if (!paths || !paths.length) { showToast('这个字母暂时没有笔顺示范', '💡'); return; }
+    const token = ++writingAnim.token;
+    writingAnim.active = true;
+    writingAnim.hideInk = true;
+    writingAnim.paths = paths;
+    writingAnim.strokeIdx = 0;
+    writingAnim.pointIdx = 0;
+    writingAnim.lastTime = 0;
+    syncWritingDemoButton();
+    const hint = $('#writing-hint');
+    if (hint) hint.textContent = `👆 看笔顺：第 1 / ${paths.length} 笔`;
+    const step = (ts) => {
+      if (token !== writingAnim.token || !writingAnim.active) return;
+      if (!writingAnim.lastTime) writingAnim.lastTime = ts;
+      const dt = Math.min(60, ts - writingAnim.lastTime);
+      writingAnim.lastTime = ts;
+      const pts = paths[writingAnim.strokeIdx];
+      writingAnim.pointIdx = Math.min(pts.length - 1, writingAnim.pointIdx + Math.max(1, dt / 16));
+      drawWritingFrame();
+      if (writingAnim.pointIdx >= pts.length - 1) {
+        writingAnim.strokeIdx += 1;
+        writingAnim.pointIdx = 0;
+        if (writingAnim.strokeIdx >= paths.length) {
+          writingAnim.timer = setTimeout(() => {
+            if (token !== writingAnim.token) return;
+            stopWritingDemo();
+            const h = $('#writing-hint');
+            if (h) h.textContent = '看完啦！现在用手指沿着字母描一描吧～';
+          }, 620);
+          return;
+        }
+        const h2 = $('#writing-hint');
+        if (h2) h2.textContent = `👆 看笔顺：第 ${writingAnim.strokeIdx + 1} / ${paths.length} 笔`;
+        writingAnim.timer = setTimeout(() => {
+          writingAnim.lastTime = 0;
+          writingAnim.raf = requestAnimationFrame(step);
+        }, 260);
+        return;
+      }
+      writingAnim.raf = requestAnimationFrame(step);
+    };
+    writingAnim.raf = requestAnimationFrame(step);
   }
 
   function writeCanvasPoint(event) {
@@ -2374,25 +2600,60 @@
 
     if (writingCtx.guide) ctx.drawImage(writingCtx.guide, 0, 0, WRITE_W, WRITE_H);
 
-    ctx.save();
-    ctx.strokeStyle = 'rgba(91, 84, 232, .88)';
-    ctx.fillStyle = 'rgba(91, 84, 232, .88)';
-    ctx.lineWidth = 19;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    writingCtx.strokes.forEach((stroke) => {
-      if (!stroke.length) return;
-      ctx.beginPath();
-      ctx.moveTo(stroke[0].x, stroke[0].y);
-      if (stroke.length === 1) {
-        ctx.arc(stroke[0].x, stroke[0].y, 9.5, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        for (let i = 1; i < stroke.length; i++) ctx.lineTo(stroke[i].x, stroke[i].y);
+    if (!writingAnim.hideInk) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(91, 84, 232, .88)';
+      ctx.fillStyle = 'rgba(91, 84, 232, .88)';
+      ctx.lineWidth = 19;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      writingCtx.strokes.forEach((stroke) => {
+        if (!stroke.length) return;
+        ctx.beginPath();
+        ctx.moveTo(stroke[0].x, stroke[0].y);
+        if (stroke.length === 1) {
+          ctx.arc(stroke[0].x, stroke[0].y, 9.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          for (let i = 1; i < stroke.length; i++) ctx.lineTo(stroke[i].x, stroke[i].y);
+          ctx.stroke();
+        }
+      });
+      ctx.restore();
+    }
+
+    if (writingAnim.active) {
+      ctx.save();
+      ctx.strokeStyle = '#5B54E8';
+      ctx.lineWidth = 22;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      let tip = null;
+      for (let s = 0; s <= writingAnim.strokeIdx && s < writingAnim.paths.length; s++) {
+        const pts = writingAnim.paths[s];
+        const end = s < writingAnim.strokeIdx ? pts.length - 1 : Math.floor(writingAnim.pointIdx);
+        if (end < 1) continue;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i <= end; i++) ctx.lineTo(pts[i].x, pts[i].y);
         ctx.stroke();
+        tip = pts[end];
       }
-    });
-    ctx.restore();
+      if (tip) {
+        ctx.fillStyle = '#FFD75E';
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = '26px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('✏️', tip.x + 10, tip.y - 8);
+      }
+      ctx.restore();
+    }
   }
 
   function markWritingCells(x, y) {
@@ -2521,6 +2782,7 @@
   }
 
   function initWritingCanvas() {
+    stopWritingDemo();
     const canvas = $('#writing-canvas');
     const m = app.modal;
     if (!canvas || !m || m.type !== 'writing') return;
@@ -2561,7 +2823,13 @@
     const size = Math.max(60, Math.min(340, 100 * targetH / refH));
     const met = measureGlyph(gctx, ch, size);
     const baseline = band[0] + met.asc;
+    const inkW = Math.max(1, met.left + met.right);
+    const boxW = Math.max(64, inkW);
     const centerX = WRITE_W / 2 + (met.left - met.right) / 2;
+    /* 墨迹中心正好落在画布中线，笔顺路径的归一化坐标才能和示范字重合 */
+    const glyphBox = { left: WRITE_W / 2 - boxW / 2, top: band[0], width: boxW, height: targetH };
+    writingCtx.glyphBox = glyphBox;
+    writingCtx.paths = writingStrokePaths(letter, caseKey, glyphBox);
 
     gctx.font = `900 ${size}px ${WRITE_FONT}`;
     gctx.textAlign = 'center';
@@ -2575,6 +2843,12 @@
     mctx.textBaseline = 'alphabetic';
     mctx.fillStyle = '#000';
     mctx.fillText(ch, centerX, baseline);
+    /* 笔顺路径也计入描红目标，沿着「看笔顺」示范描就能顺利达标 */
+    mctx.save();
+    mctx.strokeStyle = '#000';
+    mctx.lineWidth = 20;
+    traceStrokePaths(mctx, writingCtx.paths);
+    mctx.restore();
     let data;
     try { data = mctx.getImageData(0, 0, WRITE_W, WRITE_H).data; }
     catch (err) { data = null; }
@@ -2650,6 +2924,7 @@
   }
 
   function stopWritingSession() {
+    stopWritingDemo();
     writingCtx.active = false;
     writingCtx.canvas = null;
     writingCtx.ctx = null;
@@ -2689,7 +2964,10 @@
           </div>
           <div class="writing-caption">
             <span class="wc-caption-tag">🖍️ 当前：${caseName} ${ch}</span>
-            <span id="writing-pct" class="wc-pct">0%</span>
+            <span class="wc-caption-right">
+              <button type="button" class="wc-demo-btn" data-action="writing-demo"><span aria-hidden="true">▶️</span> 看笔顺</button>
+              <span id="writing-pct" class="wc-pct">0%</span>
+            </span>
           </div>
           <div class="writing-canvas-wrap">
             <canvas id="writing-canvas" class="writing-canvas" aria-label="四线三格 ${caseName}字母 ${ch} 描红区，可用手指或鼠标沿着浅粉色字母书写"></canvas>
@@ -2702,12 +2980,12 @@
             <button type="button" class="btn btn-ghost" data-action="speak-writing-letter"><span aria-hidden="true">🔊</span> 听字母</button>
             <button type="button" class="btn btn-primary btn-lg" data-action="writing-done"><span aria-hidden="true">✅</span> 我描好啦</button>
           </div>
-          <p class="dialogue-tip">沿着浅粉色字母描满就会自动完成；也可以描了几笔后点「我描好啦」。大小写都描好，第一次 +1⭐。</p>
+          <p class="dialogue-tip">先点「看笔顺」跟着小铅笔看清每一笔，再沿浅粉色字母描满；也可以描了几笔后点「我描好啦」。大小写都描好，第一次 +1⭐。</p>
         </div>
       </div>`;
   }
 
-  function renderModal() {
+  function renderModal(skipFocus = false) {
     const root = $('#modal-root');
     if (!root) return;
     const m = app.modal;
@@ -2721,9 +2999,11 @@
     root.innerHTML = html;
     document.body.classList.toggle('modal-open', !!html);
     if (html) {
-      const focusEl = root.querySelector('.modal .btn-primary, .modal .stage-row.is-current, .modal .modal-close, .modal button');
-      if (focusEl) {
-        try { focusEl.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      if (!skipFocus) {
+        const focusEl = root.querySelector('.modal .btn-primary, .modal .stage-row.is-current, .modal .modal-close, .modal button');
+        if (focusEl) {
+          try { focusEl.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+        }
       }
       if (m && m.type === 'writing') initWritingCanvas();
     }
@@ -2732,6 +3012,7 @@
   function openModal(modal) {
     stopDialoguePlay();
     stopPassagePlay();
+    stopTheater();
     stopWritingSession();
     app.modal = modal;
     renderModal();
@@ -2742,6 +3023,7 @@
     const wasReading = app.modal.type === 'dialogue' || app.modal.type === 'passage' || app.modal.type === 'writing';
     stopDialoguePlay();
     stopPassagePlay();
+    stopTheater();
     stopWritingSession();
     app.modal = null;
     renderModal();
@@ -3430,6 +3712,7 @@
     clearConfetti();
     stopDialoguePlay();
     stopPassagePlay();
+    stopTheater();
     stopWritingSession();
     cleanupLesson();
     app.modal = null;
@@ -3820,6 +4103,7 @@
     const keepSettings = { ...state.settings };
     stopDialoguePlay();
     stopPassagePlay();
+    stopTheater();
     stopWritingSession();
     clearReviewTimer();
     cleanupLesson();
@@ -3859,6 +4143,7 @@
     clearReviewTimer();
     stopDialoguePlay();
     stopPassagePlay();
+    stopTheater();
     stopWritingSession();
     cleanupLesson();
     app.modal = null;
@@ -3877,7 +4162,8 @@
     const quiet = action === 'listen-answer' || action === 'match-word' || action === 'match-pic' || action === 'speak-mic' || action === 'replay-audio' || action === 'speak-current' || action === 'speak-sentence' || action === 'speak-example'
       || action === 'speak-slow' || action === 'dialogue-line' || action === 'dialogue-step-line' || action === 'dialogue-play-all' || action === 'dialogue-mode' || action === 'dialogue-prev' || action === 'dialogue-next'
       || action === 'passage-sentence' || action === 'passage-play-all' || action === 'speak-writing-letter'
-      || action === 'review-speak' || action === 'review-answer' || action === 'review-next';
+      || action === 'review-speak' || action === 'review-answer' || action === 'review-next'
+      || action === 'theater-replay' || action === 'theater-toggle' || action === 'theater-next';
     if (!quiet) sfx.click();
     switch (action) {
       case 'nav': navigate(el.dataset.view); break;
@@ -3898,6 +4184,7 @@
         if (!m || m.type !== 'dialogue') break;
         const mode = el.dataset.mode === 'play' ? 'play' : 'read';
         stopDialoguePlay();
+        stopTheater();
         m.mode = mode;
         m.index = 0;
         m.speaking = null;
@@ -4023,6 +4310,7 @@
         const unit = m && m.type === 'passage' ? UNIT_MAP[m.unitId] : null;
         if (!unit || !unit.passage) break;
         stopPassagePlay();
+        stopTheater();
         m.mode = 'read';
         m.optionOrder = shuffle(unit.passage.question.options.map((_, i) => i));
         m.wrong = [];
@@ -4117,6 +4405,61 @@
       case 'speak-writing-letter': {
         const m = app.modal;
         if (m && m.type === 'writing') speech.speak(String(m.letter || 'A'));
+        break;
+      }
+      case 'writing-demo': startWritingDemo(); break;
+      case 'theater-open': {
+        const m = app.modal;
+        if (!m || (m.type !== 'dialogue' && m.type !== 'passage')) break;
+        stopDialoguePlay();
+        stopPassagePlay();
+        stopTheater();
+        m.mode = 'theater';
+        m.index = 0;
+        m.theaterPhase = 'listen';
+        m.theaterPlaying = false;
+        renderModal(true);
+        speakTheaterAt(m.unitId, m.type, 0, true);
+        break;
+      }
+      case 'theater-replay': {
+        const m = app.modal;
+        if (!m || m.mode !== 'theater') break;
+        stopTheater();
+        speakTheaterAt(m.unitId, m.type, Number(m.index) || 0, false);
+        break;
+      }
+      case 'theater-toggle': {
+        const m = app.modal;
+        if (!m || m.mode !== 'theater') break;
+        if (m.theaterPlaying || theaterPlayer.timer) {
+          stopTheater();
+          m.theaterPhase = 'paused';
+          m.theaterPlaying = false;
+          renderModal(true);
+        } else {
+          speakTheaterAt(m.unitId, m.type, Number(m.index) || 0, true);
+        }
+        break;
+      }
+      case 'theater-next': {
+        const m = app.modal;
+        if (!m || m.mode !== 'theater') break;
+        stopTheater();
+        const lines = theaterLines(m);
+        const cur = Math.max(0, Math.min(lines.length - 1, Number(m.index) || 0));
+        if (cur >= lines.length - 1) {
+          if (m.type === 'dialogue') completeDialogue(m.unitId);
+          else {
+            m.mode = 'read';
+            m.playing = false;
+            m.speaking = null;
+            m.feedback = '小语篇读完啦！来答个小问答吧～';
+            renderModal();
+          }
+        } else {
+          speakTheaterAt(m.unitId, m.type, cur + 1, true);
+        }
         break;
       }
       case 'exit-lesson':
