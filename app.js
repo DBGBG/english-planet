@@ -39,6 +39,23 @@
     { color: '#F08A3C', soft: '#FFF2E4', dark: '#A8520E' },
     { color: '#8A63E8', soft: '#F1EBFF', dark: '#5A36B8' }
   ];
+  /* v8 数据：听辨、最小对立对、形近字母、口型要领、韵律歌、分页配图、自评与护眼 */
+  const MINIMAL_PAIRS_LIST = typeof MINIMAL_PAIRS !== 'undefined' && Array.isArray(MINIMAL_PAIRS) ? MINIMAL_PAIRS : [];
+  const LOOKALIKE_LIST = typeof LOOKALIKE_SETS !== 'undefined' && Array.isArray(LOOKALIKE_SETS) ? LOOKALIKE_SETS : [];
+  const MOUTH_TIPS_MAP = typeof MOUTH_TIPS !== 'undefined' && MOUTH_TIPS ? MOUTH_TIPS : {};
+  const CHANTS_LIST = typeof CHANTS !== 'undefined' && Array.isArray(CHANTS) ? CHANTS : [];
+  const PASSAGE_YOUNG_EMOJI_MAP = typeof PASSAGE_YOUNG_EMOJI !== 'undefined' && PASSAGE_YOUNG_EMOJI ? PASSAGE_YOUNG_EMOJI : {};
+  const CAN_DO_LIST = typeof CAN_DO_OPTIONS !== 'undefined' && Array.isArray(CAN_DO_OPTIONS) ? CAN_DO_OPTIONS : [];
+  const PARENT_TASKS_LIST = typeof PARENT_TASKS !== 'undefined' && Array.isArray(PARENT_TASKS) ? PARENT_TASKS : [];
+  const EYE_CARE_CFG = typeof EYE_CARE !== 'undefined' && EYE_CARE ? EYE_CARE : { firstMin: 15, repeatMin: 20, snoozeMin: 5 };
+  const PHONICS_WORDS = UNITS.filter((u) => u.kind === 'phonics').flatMap((u) => u.words.map((w) => ({ unitId: u.id, word: w })));
+  const LETTER_WORD_INDEX = {};
+  UNITS.filter((u) => u.kind === 'letters').forEach((u) => u.words.forEach((w) => {
+    LETTER_WORD_INDEX[String(w.en || '').toUpperCase()] = { unitId: u.id, wordId: w.id };
+  }));
+  const PROFILE_KEY = 'english-planet-profiles-v8';
+  const PROFILE_ACTIVE_KEY = 'english-planet-active-profile-v8';
+  const EYE_KEY = 'english-planet-eyecare-v8';
 
   const COLORS_CONFETTI = ['#FFD75E', '#FF7B6B', '#6C63FF', '#35C97A', '#3B9EFF', '#FF7FB6', '#9B6BFF', '#FF9F43'];
   /* 语音识别偶尔会把同音词写出来，这里按“听起来对”放行 */
@@ -132,6 +149,8 @@
       daily: {},
       goalDays: [],
       bonus: {},
+      canDo: {},
+      reportHistory: [],
       settings: { dailyGoal: 1, rate: 'normal', sound: true, voiceURI: '' },
       createdAt: Date.now()
     };
@@ -211,6 +230,40 @@
       dailyBonusDate: typeof rawReview.dailyBonusDate === 'string' ? rawReview.dailyBonusDate : ''
     };
 
+    const canDo = {};
+    if (raw.canDo && typeof raw.canDo === 'object') {
+      Object.entries(raw.canDo).forEach(([uid, val]) => {
+        if (UNIT_MAP[uid] && val && typeof val === 'object' && CAN_DO_LIST.some((o) => o.value === val.value)) {
+          canDo[uid] = { value: val.value, at: Math.max(0, Number(val.at) || 0) };
+        }
+      });
+    }
+    s.canDo = canDo;
+
+    const historyKeys = ['letters', 'phonics', 'vocab', 'listen', 'speak', 'readwrite'];
+    const reportHistory = [];
+    if (Array.isArray(raw.reportHistory)) {
+      raw.reportHistory.slice(-32).forEach((item) => {
+        if (!item || typeof item !== 'object' || !item.scores || typeof item.scores !== 'object') return;
+        const scores = {};
+        let ok = true;
+        historyKeys.forEach((k) => {
+          const n = Number(item.scores[k]);
+          if (!Number.isFinite(n)) { ok = false; return; }
+          scores[k] = Math.max(0, Math.min(100, Math.round(n)));
+        });
+        if (!ok) return;
+        const avg = Math.round(historyKeys.reduce((sum, k) => sum + scores[k], 0) / historyKeys.length);
+        reportHistory.push({
+          at: Math.max(0, Number(item.at) || 0),
+          scores, avg,
+          stars: Math.max(0, Number(item.stars) || 0),
+          stickers: Math.max(0, Number(item.stickers) || 0)
+        });
+      });
+    }
+    s.reportHistory = reportHistory.slice(-32);
+
     if (raw.daily && typeof raw.daily === 'object') {
       Object.entries(raw.daily).forEach(([key, val]) => {
         if (/^\d{4}-\d{2}-\d{2}$/.test(key) && val && typeof val === 'object') {
@@ -231,9 +284,153 @@
   }
 
   let state = loadState();
+  let classroomSession = null;
+  let profiles = [];
+  let activeProfileId = '';
 
   function saveState() {
+    /* 课堂投屏模式只做公开展示，不写入任何个人进度 */
+    if (classroomSession && classroomSession.active) return;
+    recordReportSnapshot();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (err) { /* 隐私模式或空间不足时静默降级 */ }
+    syncActiveProfile();
+  }
+
+  /* =====================================================
+     一机多孩：主 key 始终保存当前孩子，附 key 保存档案列表
+     ===================================================== */
+  function syncActiveProfile() {
+    if (!activeProfileId) return;
+    const snapshot = JSON.parse(JSON.stringify(state));
+    const idx = profiles.findIndex((p) => p.id === activeProfileId);
+    const entry = { id: activeProfileId, name: state.childName, updatedAt: Date.now(), state: snapshot };
+    if (idx >= 0) profiles[idx] = entry; else profiles.push(entry);
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profiles));
+      localStorage.setItem(PROFILE_ACTIVE_KEY, activeProfileId);
+    } catch (err) { /* ignore */ }
+  }
+
+  function initProfiles() {
+    let rawList = null;
+    try { rawList = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null'); } catch (err) { rawList = null; }
+    profiles = [];
+    if (Array.isArray(rawList) && rawList.length) {
+      profiles = rawList.filter((p) => p && p.id && p.state && typeof p.state === 'object').slice(0, 6).map((p) => ({
+        id: String(p.id),
+        name: String(p.name || p.state.childName || '小小探险家').trim().slice(0, 12) || '小小探险家',
+        updatedAt: Number(p.updatedAt) || 0,
+        state: normalizeState(p.state)
+      }));
+    }
+    if (!profiles.length) {
+      activeProfileId = `p-${Date.now().toString(36)}`;
+      profiles = [{ id: activeProfileId, name: state.childName, updatedAt: Date.now(), state: JSON.parse(JSON.stringify(state)) }];
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+      syncActiveProfile();
+      return;
+    }
+    let wanted = '';
+    try { wanted = localStorage.getItem(PROFILE_ACTIVE_KEY) || ''; } catch (err) { /* ignore */ }
+    activeProfileId = profiles.some((p) => p.id === wanted) ? wanted : profiles[0].id;
+    const active = profiles.find((p) => p.id === activeProfileId);
+    let mainExists = true;
+    try { mainExists = localStorage.getItem(STORAGE_KEY) !== null; } catch (err) { mainExists = false; }
+    if (active && !mainExists) {
+      state = normalizeState(JSON.parse(JSON.stringify(active.state)));
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+    }
+    syncActiveProfile();
+  }
+  initProfiles();
+
+  /* =====================================================
+     护眼休息提醒：累计约 15 分钟温柔提醒，之后每 20 分钟一次
+     只显示不打断的角落提示，不扣星、不暂停任何活动
+     ===================================================== */
+  let eyeCare = null;
+  let eyeCareTimer = null;
+
+  function saveEyeCare() {
+    if (!eyeCare) return;
+    try { localStorage.setItem(EYE_KEY, JSON.stringify({ date: eyeCare.date, seconds: eyeCare.seconds, nextAt: eyeCare.nextAt })); } catch (err) { /* ignore */ }
+  }
+
+  function loadEyeCare() {
+    let parsed = null;
+    try { parsed = JSON.parse(localStorage.getItem(EYE_KEY) || 'null'); } catch (err) { parsed = null; }
+    const today = todayKey();
+    const firstSec = Math.max(1, Math.round((Number(EYE_CARE_CFG.firstMin) || 15) * 60));
+    if (parsed && parsed.date === today && Number.isFinite(Number(parsed.seconds))) {
+      eyeCare = {
+        date: today,
+        seconds: Math.max(0, Number(parsed.seconds) || 0),
+        nextAt: Math.max(1, Number(parsed.nextAt) || firstSec),
+        _last: Date.now()
+      };
+    } else {
+      eyeCare = { date: today, seconds: 0, nextAt: firstSec, _last: Date.now() };
+      saveEyeCare();
+    }
+    return eyeCare;
+  }
+
+  function removeEyeCareReminder() {
+    const el = document.getElementById('eye-care-banner');
+    if (el) el.remove();
+  }
+
+  function showEyeCareReminder() {
+    if (document.getElementById('eye-care-banner')) return;
+    const mins = Math.max(1, Math.round(eyeCare.seconds / 60));
+    const el = document.createElement('div');
+    el.id = 'eye-care-banner';
+    el.className = 'eye-care-banner';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `
+      <span class="eye-care-art" aria-hidden="true">👀🌿</span>
+      <div class="eye-care-text">
+        <strong>已经学了 ${mins} 分钟啦，让眼睛歇一歇吧！</strong>
+        <small>看看窗外远处、眨眨眼睛，休息一下再回来。星星和进度都帮你留着，不扣星、不打断～</small>
+      </div>
+      <div class="eye-care-actions">
+        <button type="button" class="eye-care-btn is-ok" data-action="eye-care-ok">我休息好啦</button>
+        <button type="button" class="eye-care-btn" data-action="eye-care-snooze">再玩 ${Math.round((Number(EYE_CARE_CFG.snoozeMin) || 5))} 分钟</button>
+      </div>`;
+    document.body.appendChild(el);
+  }
+
+  function dismissEyeCare(snooze) {
+    if (!eyeCare) loadEyeCare();
+    const mins = Math.max(1, Math.round((snooze ? Number(EYE_CARE_CFG.snoozeMin) || 5 : Number(EYE_CARE_CFG.repeatMin) || 20) * 60));
+    eyeCare.nextAt = eyeCare.seconds + mins;
+    eyeCare._last = Date.now();
+    removeEyeCareReminder();
+    saveEyeCare();
+    if (!snooze) showToast('休息好啦，继续轻松玩英语吧～', '🌿');
+    else showToast(`好，再轻松玩 ${Math.round((Number(EYE_CARE_CFG.snoozeMin) || 5))} 分钟，记得看看远处哦～`, '👀');
+  }
+
+  function tickEyeCare() {
+    if (!eyeCare) return;
+    const now = Date.now();
+    if (document.hidden) { eyeCare._last = now; return; }
+    const delta = Math.max(0, Math.min(5000, now - (eyeCare._last || now)));
+    eyeCare._last = now;
+    if (delta <= 0) return;
+    eyeCare.seconds += delta / 1000;
+    if (eyeCare.seconds >= eyeCare.nextAt) {
+      eyeCare.nextAt = eyeCare.seconds + Math.round((Number(EYE_CARE_CFG.repeatMin) || 20) * 60);
+      showEyeCareReminder();
+    }
+    saveEyeCare();
+  }
+
+  function startEyeCare() {
+    loadEyeCare();
+    if (eyeCareTimer) clearInterval(eyeCareTimer);
+    eyeCareTimer = setInterval(tickEyeCare, 1000);
   }
 
   function ensureDaily(key = todayKey()) {
@@ -507,6 +704,82 @@
     ];
   }
 
+  const REPORT_DIM_KEYS = ['letters', 'phonics', 'vocab', 'listen', 'speak', 'readwrite'];
+  function scoresFromDims(dims) {
+    const out = {};
+    dims.forEach((d) => { out[d.key] = Math.max(0, Math.min(100, Math.round(Number(d.score) || 0))); });
+    return out;
+  }
+  function sameReportScores(a, b) {
+    return REPORT_DIM_KEYS.every((k) => Number(a && a[k]) === Number(b && b[k]));
+  }
+  /* 六维趋势快照：每次成绩变化时追加一条，最多保留 32 条 */
+  function recordReportSnapshot() {
+    if (!Array.isArray(state.reportHistory)) state.reportHistory = [];
+    const dims = sixDimensions();
+    const scores = scoresFromDims(dims);
+    const last = state.reportHistory[state.reportHistory.length - 1];
+    if (last && last.scores && sameReportScores(last.scores, scores)) return false;
+    const avg = Math.round(REPORT_DIM_KEYS.reduce((sum, k) => sum + (scores[k] || 0), 0) / REPORT_DIM_KEYS.length);
+    state.reportHistory.push({ at: Date.now(), scores, avg, stars: state.stars || 0, stickers: getStickerCount() });
+    if (state.reportHistory.length > 32) state.reportHistory = state.reportHistory.slice(-32);
+    return true;
+  }
+  function ensureReportBaseline() {
+    if (!Array.isArray(state.reportHistory)) state.reportHistory = [];
+    if (!state.reportHistory.length) recordReportSnapshot();
+  }
+  /* 找到上一次与当前不同的记录，用于“较上次”对比和总趋势折线 */
+  function reportTrend(dims) {
+    const cur = scoresFromDims(dims);
+    const curAvg = Math.round(REPORT_DIM_KEYS.reduce((sum, k) => sum + (cur[k] || 0), 0) / REPORT_DIM_KEYS.length);
+    const hist = Array.isArray(state.reportHistory) ? state.reportHistory : [];
+    let prev = null;
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const item = hist[i];
+      if (item && item.scores && !sameReportScores(item.scores, cur)) { prev = item; break; }
+    }
+    const delta = {};
+    REPORT_DIM_KEYS.forEach((k) => { delta[k] = prev ? (cur[k] || 0) - (Number(prev.scores[k]) || 0) : 0; });
+    const points = hist.slice(-12).map((item) => Number(item.avg || 0));
+    if (!points.length || points[points.length - 1] !== curAvg) points.push(curAvg);
+    const spark = points.length >= 2 ? points : [0, curAvg];
+    return { hasPrev: !!prev, prevAt: prev ? prev.at : 0, cur, delta, curAvg, spark };
+  }
+  function renderTrendSpark(spark) {
+    const max = Math.max(100, ...spark);
+    const min = Math.min(0, ...spark);
+    const span = Math.max(1, max - min);
+    const pts = spark.map((v, i) => {
+      const x = spark.length === 1 ? 100 : 6 + (i / (spark.length - 1)) * 188;
+      const y = 52 - ((v - min) / span) * 42;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    return `<svg class="trend-spark" viewBox="0 0 200 58" role="img" aria-label="综合成长指数走势：${esc(spark.join(' → '))}"><line x1="4" y1="52" x2="196" y2="52" class="trend-base"/><polyline points="${pts}" class="trend-line"/>${spark.map((v, i) => { const x = spark.length === 1 ? 100 : 6 + (i / (spark.length - 1)) * 188; const y = 52 - ((v - min) / span) * 42; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i === spark.length - 1 ? 3.6 : 2.4}" class="trend-dot ${i === spark.length - 1 ? 'is-last' : ''}"/>`; }).join('')}</svg>`;
+  }
+  function formatShortDate(ts) {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const d = new Date(n);
+    return `${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+  function wordContextHTML(word, unitId, compact = false) {
+    if (!word) return '';
+    const exEn = word.exampleEn || word.sentence || '';
+    const exZh = word.exampleZh || word.sentenceZh || '';
+    const conf = confusableHTML(word, unitId, compact);
+    if (!exEn && !conf) return '';
+    return `
+      <div class="review-extra ${compact ? 'is-compact' : ''}">
+        ${conf}
+        ${exEn ? `<div class="context-box">
+          <span class="context-tag" aria-hidden="true">💬 例句</span>
+          <div class="context-text"><strong class="context-en">${esc(exEn)}</strong>${exZh ? `<small class="context-zh">${esc(exZh)}</small>` : ''}</div>
+          ${speakChipHTML(exEn, '🔊 读例句', 'is-small')}
+        </div>` : ''}
+      </div>`;
+  }
+
   /* 徽章：满足条件时发放并返回新解锁的徽章 */
   function bonusUnlocked(id) {
     switch (id) {
@@ -778,6 +1051,16 @@
 
   /* 运行期状态 */
   const app = { view: 'home', modal: null, lesson: null, result: null, enter: false, rwTab: 'read', review: null, levelFilter: 'all' };
+  /* 拼读小侦探（v8）：菜单 / 各小游戏一轮一题 */
+  const hub = {
+    mode: 'menu', game: null, rounds: [], index: 0, score: 0, solved: false,
+    firstTry: false, feedback: null, mouthLetter: 'A', dragTile: null
+  };
+  /* 本地配音（v8）：MediaRecorder 只存在本机内存，不上传 */
+  const dub = { status: 'idle', url: '', error: '', recorder: null, stream: null, chunks: [], audio: null };
+  /* 打印预览（v8）：练习单 / 成长页 */
+  let printJob = null;
+  let parentTaskPick = 0;
   const dialoguePlayer = { token: 0, active: false, unitId: null, timer: null };
   let reviewTimer = null;
   const passagePlayer = { token: 0, active: false, unitId: null, timer: null };
@@ -787,7 +1070,813 @@
   let activeRecognition = null;
 
   /* =====================================================
-     顶部页面：导航、首页
+     v8 通用小工具：朗读题干/反馈、具体化表扬、口型图、易混词
+     ===================================================== */
+  function speakText(text, opts = {}) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const hasZh = /[\u4e00-\u9fff]/.test(clean);
+    return speech.speak(clean, { lang: hasZh ? 'zh-CN' : 'en-US', ...opts });
+  }
+  function stripTagsText(html) {
+    return String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+  }
+  function speakChipHTML(text, label = '🔊 读题', extraClass = '') {
+    const clean = String(text || '').trim();
+    if (!clean) return '';
+    return `<button type="button" class="speak-chip ${extraClass}" data-action="speak-ui-text" data-text="${esc(clean)}" aria-label="${esc(label)}" title="${esc(label)}"><span aria-hidden="true">${esc(label.slice(0, 2))}</span>${esc(label.replace(/^[^\u4e00-\u9fffA-Za-z]+/, ''))}</button>`;
+  }
+  function specificPraise(kind, extra = '') {
+    const map = {
+      listen_first: '你一次就听对了，耳朵真灵！',
+      listen_retry: '你重新认真听了一遍就选对了，这份坚持真棒！',
+      review_first: '你听得又准又稳，小耳朵越来越灵啦！',
+      review_retry: '你没有着急，重新听了一遍就选对了，真棒！',
+      phonics_first: '你一次就拼对/听对了，小脑袋转得真快！',
+      phonics_retry: '你试了试、再听一遍就做对了，这份坚持真了不起！',
+      dialogue: '你一句一句跟着演完，敢开口就是最棒的！',
+      writing: '你一笔一笔慢慢描，握得稳、写得认真，真了不起！',
+      passage: '你认真读完了整篇小语篇，还听懂了小问答，真棒！'
+    };
+    return `${map[kind] || '你认真尝试的样子真棒！'}${extra ? ' ' + extra : ''}`;
+  }
+
+  function mouthShapeHTML(shape, size = 'md') {
+    const kind = ['wide', 'lips', 'teeth', 'tongue', 'smile', 'open', 'small', 'round'].includes(shape) ? shape : 'smile';
+    let inner = '';
+    const lip = '#F58A9A';
+    const dark = '#7B3049';
+    if (kind === 'lips') {
+      inner = `<path d="M14 30 Q28 17 42 24 Q56 17 70 30 Q56 42 42 36 Q28 42 14 30Z" fill="${lip}"/><path d="M20 30 Q42 34 64 30" fill="none" stroke="#C95870" stroke-width="2.5" stroke-linecap="round"/>`;
+    } else if (kind === 'round') {
+      inner = `<ellipse cx="42" cy="30" rx="19" ry="21" fill="${dark}"/><ellipse cx="42" cy="30" rx="25" ry="26" fill="none" stroke="${lip}" stroke-width="6"/><ellipse cx="42" cy="20" rx="10" ry="4" fill="#B85A72" opacity=".7"/>`;
+    } else if (kind === 'small') {
+      inner = `<ellipse cx="42" cy="30" rx="10" ry="8" fill="${dark}"/><ellipse cx="42" cy="30" rx="15" ry="12" fill="none" stroke="${lip}" stroke-width="5"/>`;
+    } else if (kind === 'smile') {
+      inner = `<path d="M12 27 Q42 50 72 27 Q42 36 12 27Z" fill="${dark}"/><path d="M12 27 Q42 50 72 27" fill="none" stroke="${lip}" stroke-width="6" stroke-linecap="round"/><path d="M22 30 Q42 40 62 30" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`;
+    } else if (kind === 'teeth') {
+      inner = `<rect x="17" y="17" width="50" height="27" rx="13" fill="${dark}"/><rect x="17" y="17" width="50" height="27" rx="13" fill="none" stroke="${lip}" stroke-width="6"/><rect x="22" y="19" width="40" height="8" rx="3" fill="#fff"/><rect x="23" y="34" width="38" height="7" rx="3" fill="#FFF4F5"/>`;
+    } else if (kind === 'tongue') {
+      inner = `<ellipse cx="42" cy="30" rx="24" ry="17" fill="${dark}"/><ellipse cx="42" cy="39" rx="15" ry="8" fill="#FF8FA6"/><ellipse cx="42" cy="30" rx="24" ry="17" fill="none" stroke="${lip}" stroke-width="6"/><path d="M23 22 Q42 13 61 22" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`;
+    } else if (kind === 'wide') {
+      inner = `<ellipse cx="42" cy="30" rx="28" ry="19" fill="${dark}"/><ellipse cx="42" cy="30" rx="28" ry="19" fill="none" stroke="${lip}" stroke-width="6"/><path d="M18 21 Q42 10 66 21 Q42 28 18 21Z" fill="#fff"/><ellipse cx="42" cy="39" rx="14" ry="6" fill="#FF8FA6"/>`;
+    } else {
+      inner = `<ellipse cx="42" cy="30" rx="22" ry="20" fill="${dark}"/><ellipse cx="42" cy="30" rx="22" ry="20" fill="none" stroke="${lip}" stroke-width="6"/><path d="M24 20 Q42 13 60 20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><ellipse cx="42" cy="40" rx="12" ry="6" fill="#FF8FA6"/>`;
+    }
+    return `<svg class="mouth-shape is-${kind} size-${size}" viewBox="0 0 84 60" aria-hidden="true" focusable="false">${inner}</svg>`;
+  }
+  function mouthTipFor(word) {
+    if (!isLetterWord(word)) return null;
+    const letter = String(word.en || '').toUpperCase();
+    return MOUTH_TIPS_MAP[letter] || null;
+  }
+
+  /* 易混词对照：最小对立对、形近字母、同韵词族、同单元形近词 */
+  function confusableFor(word, unitId) {
+    if (!word || !word.en) return null;
+    const lower = String(word.en).toLowerCase();
+    if (isLetterWord(word)) {
+      const set = LOOKALIKE_LIST.find((s) => s.letters.includes(lower));
+      if (set) {
+        const other = set.letters.find((l) => l !== lower);
+        if (other) return { en: other, zh: `字母 ${other.toUpperCase()} ${other}`, emoji: '🔍', focus: set.tip, isLetter: true };
+      }
+      return null;
+    }
+    const pair = MINIMAL_PAIRS_LIST.find((p) => p.a.en === lower || p.b.en === lower);
+    if (pair) {
+      const other = pair.a.en === lower ? pair.b : pair.a;
+      return { en: other.en, zh: other.zh, emoji: other.emoji, focus: pair.focus };
+    }
+    if (isPhonicsWord(word)) {
+      const hit = PHONICS_WORDS.find((x) => x.word.id !== word.id && x.word.rime === word.rime && x.word.onset !== word.onset);
+      if (hit) return { en: hit.word.en, zh: hit.word.zh, emoji: hit.word.emoji, focus: `它们押韵，都有 -${word.rime} 的音，开头不一样。` };
+    }
+    const unit = UNIT_MAP[unitId];
+    const pool = (unit ? unit.words : []).filter((w) => w.id !== word.id && w.en && !isLetterWord(w));
+    const similar = pool.find((w) => String(w.en)[0].toLowerCase() === lower[0])
+      || pool.slice().sort((a, b) => Math.abs(String(a.en).length - lower.length) - Math.abs(String(b.en).length - lower.length))[0];
+    if (similar) {
+      const emoji = similar.visual === 'swatch' ? '🎨' : similar.visual === 'number' ? '🔢' : (similar.emoji || '🖼️');
+      return { en: similar.en, zh: similar.zh, emoji, focus: '放在一起比一比、听一听，就不容易混啦。' };
+    }
+    return null;
+  }
+  function confusableHTML(word, unitId, compact = false) {
+    const c = confusableFor(word, unitId);
+    if (!c) return '';
+    const art = c.isLetter ? `<span class="conf-letter">${esc(c.en)}</span>` : `<span class="conf-emoji" aria-hidden="true">${esc(c.emoji || '🖼️')}</span>`;
+    return `
+      <div class="confusable-box ${compact ? 'is-compact' : ''}">
+        <div class="conf-pair">
+          <span class="conf-side"><span class="conf-emoji" aria-hidden="true">${isLetterWord(word) ? `<span class="conf-letter">${esc(String(word.en).toLowerCase())}</span>` : esc(word.emoji || '🖼️')}</span><strong>${esc(word.en)}</strong><small>${esc(isLetterWord(word) ? '字母 ' + word.en : word.zh)}</small></span>
+          <span class="conf-vs" aria-hidden="true">vs</span>
+          <span class="conf-side">${art}<strong>${esc(c.en)}</strong><small>${esc(c.zh)}</small></span>
+        </div>
+        <p class="conf-tip"><span aria-hidden="true">🔍</span> ${esc(c.focus)}</p>
+      </div>`;
+  }
+
+  /* 语篇低龄版：每句配一张大图 */
+  function passageYoungEmoji(unitId, index) {
+    const list = PASSAGE_YOUNG_EMOJI_MAP[unitId];
+    if (Array.isArray(list) && list[index]) return list[index];
+    return '📖';
+  }
+
+  /* “演一演”情境应答卡：2–3 张图 + 英文 + 可点听 */
+  const RESPONSE_EMOJI_RULES = [
+    [/\b(apple|apples|like|love|yummy)\b/i, '🍎'], [/\b(cat|kitten)\b/i, '🐱'], [/\b(dog|puppy)\b/i, '🐶'],
+    [/\b(red|happy|heart)\b/i, '❤️'], [/\b(blue|sky|sea)\b/i, '💙'], [/\b(yellow|banana|sun)\b/i, '💛'],
+    [/\b(green|tree|leaf)\b/i, '💚'], [/\b(sun|sunny|morning)\b/i, '☀️'], [/\b(rain|umbrella|wet)\b/i, '☔'],
+    [/\b(book|read|story)\b/i, '📖'], [/\b(pen|pencil|write)\b/i, '✏️'], [/\b(bag|school)\b/i, '🎒'],
+    [/\b(egg|eggs|hen)\b/i, '🥚'], [/\b(fish|sea|swim)\b/i, '🐟'], [/\b(bird|fly)\b/i, '🐦'],
+    [/\b(rabbit|bunny)\b/i, '🐰'], [/\b(panda)\b/i, '🐼'], [/\b(lion)\b/i, '🦁'], [/\b(elephant)\b/i, '🐘'],
+    [/\b(monkey)\b/i, '🐵'], [/\b(milk|water|juice|drink)\b/i, '🥛'], [/\b(rice|noodles|food|eat)\b/i, '🍚'],
+    [/\b(cake|sweet)\b/i, '🍰'], [/\b(mom|mother)\b/i, '👩'], [/\b(dad|father)\b/i, '👨'], [/\b(family)\b/i, '👨‍👩‍👧‍👦'],
+    [/\b(hello|hi|good)\b/i, '👋'], [/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d)\b/i, '🔢'],
+    [/\b(hand|hands|clap)\b/i, '👏'], [/\b(eye|eyes|see|look)\b/i, '👀'], [/\b(ear|ears|listen|hear)\b/i, '👂'],
+    [/\b(foot|feet|run|jump)\b/i, '🦶'], [/\b(star|stars)\b/i, '⭐'], [/\b(rainbow|draw|color)\b/i, '🌈'],
+    [/\b(hat)\b/i, '🎩'], [/\b(ball)\b/i, '⚽']
+  ];
+  function responseEmoji(text, index) {
+    const s = String(text || '');
+    for (const [re, emoji] of RESPONSE_EMOJI_RULES) { if (re.test(s)) return emoji; }
+    return ['🧒', '💬', '🌟'][index % 3];
+  }
+  function buildResponseCards(unitId, lineIndex, line) {
+    const current = String(line.en || '').trim();
+    const pool = [];
+    UNITS.forEach((u) => (u.dialogue && u.dialogue.lines || []).forEach((l, i) => {
+      if (l.who !== 'kid') return;
+      if (u.id === unitId && i === lineIndex) return;
+      const en = String(l.en || '').trim();
+      if (en && en !== current && !pool.includes(en)) pool.push(en);
+    }));
+    const distractors = [];
+    if (pool.length) {
+      const start = (unitId.length * 3 + lineIndex * 5) % pool.length;
+      for (let step = 0; step < pool.length && distractors.length < 2; step++) {
+        const pick = pool[(start + step * 7) % pool.length];
+        if (!distractors.includes(pick)) distractors.push(pick);
+      }
+    }
+    const cards = [{ en: current, correct: true }].concat(distractors.map((en) => ({ en, correct: false })));
+    const shift = (unitId.length + lineIndex) % cards.length;
+    const rotated = cards.slice(shift).concat(cards.slice(0, shift));
+    return rotated.map((c, i) => ({ ...c, emoji: responseEmoji(c.en, i) }));
+  }
+
+  /* 每单元「我可以…」自评 */
+  function canDoStatements(unit) {
+    if (isLetterUnit(unit)) return ['我能认出这组字母的大小写，读准字母名', '我能说出字母音，并举出例词', '我能跟着啵啵大声跟读'];
+    if (isPhonicsUnit(unit)) return ['我能听出词的开头音和结尾音', '我能把声母和韵母拼起来，读出 CVC 词', '我能听音拼出简单的 CVC 词'];
+    return ['我能听懂并说出这一单元的主题词', '我能在小语篇里找到学过的词，做对小问答', '我能和家长演一演这一单元的小对话'];
+  }
+  function canDoLabel(value) {
+    const opt = CAN_DO_LIST.find((o) => o.value === value);
+    return opt ? { value: opt.value, emoji: opt.emoji, label: opt.label, feedback: opt.feedback } : null;
+  }
+  function renderCanDoBlock(unit) {
+    if (!CAN_DO_LIST.length) return '';
+    const rec = state.canDo && state.canDo[unit.id];
+    const picked = rec ? canDoLabel(rec.value) : null;
+    const items = canDoStatements(unit).map((t) => `<li>${esc(t)}</li>`).join('');
+    const buttons = CAN_DO_LIST.map((o) => {
+      const active = rec && rec.value === o.value;
+      return `<button type="button" class="can-do-btn ${active ? 'is-active' : ''}" data-action="can-do" data-unit="${unit.id}" data-value="${o.value}" aria-pressed="${!!active}"><span class="can-do-emoji" aria-hidden="true">${o.emoji}</span><span>${esc(o.label)}</span></button>`;
+    }).join('');
+    return `
+      <section class="can-do-box" aria-label="我可以自评">
+        <div class="can-do-head"><span class="can-do-tag">🌟 我可以…</span><small>孩子自己选，不是考试，选完还可以再改</small></div>
+        <ul class="can-do-list">${items}</ul>
+        <div class="can-do-btns" role="group" aria-label="自评这单元学会了吗">${buttons}</div>
+        <div class="can-do-feedback-row">
+          <p class="can-do-feedback" role="status" aria-live="polite">${picked ? esc(picked.feedback) : '听完、玩完这单元，问问孩子：你觉得自己学会了吗？'}</p>
+          ${picked ? speakChipHTML(picked.feedback, '🔊 读反馈', 'is-small') : ''}
+        </div>
+      </section>`;
+  }
+
+  /* =====================================================
+     v8 拼读小侦探：首尾音、最小对立对、听音拼 CVC、押韵词族、形近字母
+     练习只练小耳朵，不改变星星和每日目标
+     ===================================================== */
+  const HUB_GAME_META = [
+    { id: 'sound', emoji: '👂', title: '首音尾音听辨', desc: '听一听单词的开头音和结尾音，选出正确的那个音。', tag: '听辨' },
+    { id: 'pairs', emoji: '👯', title: '最小对立对', desc: 'ship 和 sheep 只差一点点！听一听啵啵读的是哪一个。', tag: '辨音' },
+    { id: 'build', emoji: '🧩', title: '听音拼 CVC 词', desc: '听一听单词，按顺序点一点（或拖一拖）字母，把它拼出来。', tag: '拼写' },
+    { id: 'rhyme', emoji: '🎵', title: '押韵词族归类', desc: 'cat、hat、bat 都是 -at 家族；找一找谁和它押韵。', tag: '押韵' },
+    { id: 'lookalike', emoji: '🔍', title: '形近字母侦探', desc: 'b d p q、m n 长得好像！听一听、看清楚，找出那个字母。', tag: '形近' }
+  ];
+  const HUB_RIME_FAMILIES = (() => {
+    const map = {};
+    PHONICS_WORDS.forEach(({ unitId, word }) => {
+      if (!map[word.rime]) map[word.rime] = [];
+      map[word.rime].push({ unitId, word });
+    });
+    return Object.keys(map).filter((r) => map[r].length >= 2).map((rime) => ({ rime, items: map[rime] }));
+  })();
+  const HUB_EXTRA_LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
+
+  function hubGameMeta(game) {
+    return HUB_GAME_META.find((g) => g.id === game) || HUB_GAME_META[0];
+  }
+  function currentHubRound() {
+    return hub.rounds && hub.rounds[hub.index] ? hub.rounds[hub.index] : null;
+  }
+  function hubRoundsFor(game) {
+    if (game === 'sound') {
+      return shuffle(PHONICS_WORDS).slice(0, 5).map((entry, idx) => {
+        const w = entry.word;
+        const pos = idx % 2 === 1 ? 'last' : 'first';
+        const correct = pos === 'first' ? w.phonemes[0] : w.phonemes[w.phonemes.length - 1];
+        const seen = new Set([correct]);
+        const options = [{ value: correct, label: correct }];
+        shuffle(PHONICS_WORDS).forEach((x) => {
+          if (options.length >= 3) return;
+          const ph = pos === 'first' ? x.word.phonemes[0] : x.word.phonemes[x.word.phonemes.length - 1];
+          if (!ph || seen.has(ph)) return;
+          seen.add(ph);
+          options.push({ value: ph, label: ph });
+        });
+        return { game: 'sound', unitId: entry.unitId, wordId: w.id, word: w, pos, answer: correct, options: shuffle(options) };
+      });
+    }
+    if (game === 'pairs') {
+      return shuffle(MINIMAL_PAIRS_LIST).slice(0, 5).map((pair) => {
+        const targetKey = Math.random() < 0.5 ? 'a' : 'b';
+        return {
+          game: 'pairs', pair, targetKey,
+          options: [
+            { value: 'a', word: pair.a }, { value: 'b', word: pair.b }
+          ]
+        };
+      });
+    }
+    if (game === 'build') {
+      return shuffle(PHONICS_WORDS).slice(0, 5).map((entry) => {
+        const word = entry.word;
+        const letters = String(word.en).toLowerCase().split('');
+        const extras = shuffle(HUB_EXTRA_LETTERS.filter((ch) => !letters.includes(ch))).slice(0, 2);
+        return { game: 'build', unitId: entry.unitId, wordId: word.id, word, letters, tiles: shuffle(letters.concat(extras)) };
+      });
+    }
+    if (game === 'rhyme') {
+      return shuffle(HUB_RIME_FAMILIES).slice(0, 5).map((family) => {
+        const target = family.items[Math.floor(Math.random() * family.items.length)];
+        const sameFamily = family.items.filter((it) => it.word.id !== target.word.id);
+        const mate = sameFamily[Math.floor(Math.random() * sameFamily.length)] || target;
+        const pool = shuffle(PHONICS_WORDS.filter((x) => x.word.rime !== family.rime && x.word.id !== target.word.id && x.word.id !== mate.word.id));
+        const seen = new Set([mate.word.id, target.word.id]);
+        const distractors = [];
+        pool.forEach((x) => { if (distractors.length < 2 && !seen.has(x.word.id)) { seen.add(x.word.id); distractors.push(x); } });
+        const options = shuffle([mate, ...distractors]).map((x) => ({ value: x.word.id, word: x.word }));
+        return { game: 'rhyme', family: family.rime, unitId: target.unitId, wordId: target.word.id, word: target.word, answer: mate.word.id, options };
+      });
+    }
+    if (game === 'lookalike') {
+      const rounds = [];
+      LOOKALIKE_LIST.forEach((set) => {
+        const picks = shuffle(set.letters).slice(0, 2);
+        picks.forEach((letter) => {
+          rounds.push({ game: 'lookalike', set, letter, answer: letter, options: shuffle(set.letters).map((l) => ({ value: l, label: l })) });
+        });
+      });
+      return rounds.length ? shuffle(rounds).slice(0, 6) : rounds;
+    }
+    return [];
+  }
+  function hubAudioText(round) {
+    if (!round) return '';
+    if (round.game === 'pairs') return round.pair[round.targetKey].en;
+    if (round.game === 'lookalike') return round.letter;
+    if (round.game === 'rhyme') return round.word.en;
+    return round.word ? round.word.en : '';
+  }
+  function hubPromptText(round) {
+    if (!round) return '';
+    if (round.game === 'sound') return `听一听，${round.word.en} 的${round.pos === 'first' ? '开头音' : '结尾音'}是哪个？`;
+    if (round.game === 'pairs') return '听一听，啵啵读的是下面哪一个？';
+    if (round.game === 'build') return '听一听，按顺序点一点或拖一拖字母，拼出这个词。';
+    if (round.game === 'rhyme') return `哪个词和 ${round.word.en} 押韵，是同一个 -${round.family} 家族？`;
+    if (round.game === 'lookalike') return `听一听，小侦探，啵啵读的是哪个字母？`;
+    return '';
+  }
+  function hubFeedbackText() {
+    return hub.feedback ? hub.feedback.text : '';
+  }
+  function speakHubRound() {
+    const round = currentHubRound();
+    if (!round || hub.mode !== 'play' || hub.finished) return;
+    const text = hubAudioText(round);
+    if (text) speech.speak(text);
+  }
+  function prepareHubRound() {
+    const r = currentHubRound();
+    hub.build = null;
+    if (r && r.game === 'build') {
+      hub.build = {
+        tiles: r.tiles.map((ch, i) => ({ id: `t${i}`, ch, used: false })),
+        slots: r.letters.map(() => null),
+        wrongOnce: false
+      };
+    }
+  }
+  function startHub(game) {
+    if (!HUB_GAME_META.some((g) => g.id === game)) return;
+    stopChant();
+    hub.mode = 'play';
+    hub.game = game;
+    hub.rounds = hubRoundsFor(game);
+    hub.index = 0;
+    hub.score = 0;
+    hub.firstTry = true;
+    hub.attempted = false;
+    hub.solved = false;
+    hub.wrongPicks = [];
+    hub.feedback = null;
+    hub.finished = false;
+    prepareHubRound();
+    render();
+    scrollLessonTop();
+    speakHubRound();
+  }
+  function hubNextRound() {
+    if (hub.mode !== 'play') return;
+    if (hub.index >= hub.rounds.length - 1) {
+      hub.finished = true;
+      render();
+      scrollLessonTop();
+      if (hub.score >= Math.max(1, hub.rounds.length - 1)) launchConfetti(36);
+      return;
+    }
+    hub.index += 1;
+    hub.solved = false;
+    hub.firstTry = true;
+    hub.attempted = false;
+    hub.wrongPicks = [];
+    hub.feedback = null;
+    prepareHubRound();
+    render();
+    scrollLessonTop();
+    speakHubRound();
+  }
+  function hubBuildState() {
+    const r = currentHubRound();
+    if (!r || r.game !== 'build') return null;
+    if (!hub.build) prepareHubRound();
+    return hub.build;
+  }
+  function answerHubChoice(value) {
+    const r = currentHubRound();
+    if (!r || hub.mode !== 'play' || hub.finished || hub.solved || r.game === 'build') return;
+    const correct = r.game === 'pairs' ? r.targetKey : r.answer;
+    if (value === correct) {
+      hub.solved = true;
+      if (hub.firstTry) hub.score += 1;
+      let text;
+      if (r.game === 'sound') {
+        text = hub.firstTry
+          ? `一次就听对了${r.pos === 'first' ? '开头音' : '结尾音'}，小耳朵真灵！`
+          : '你重新听了一遍就选对了，真棒！';
+      } else if (r.game === 'pairs') {
+        text = (hub.firstTry ? '一次就听清楚啦！' : '再听一遍就分清楚啦，真棒！') + ` 小秘密：${r.pair.focus}。`;
+      } else if (r.game === 'rhyme') {
+        text = hub.firstTry ? '你发现了押韵的小秘密，真棒！' : '再听一听结尾的音就找到啦，真棒！';
+      } else {
+        text = hub.firstTry ? `小侦探看得真仔细！${r.set.tip}` : `再听一遍、看清楚就找到啦！${r.set.tip}`;
+      }
+      hub.feedback = { type: 'correct', text };
+      sfx.correct();
+      render();
+      speakHubRound();
+    } else {
+      hub.firstTry = false;
+      if (!hub.wrongPicks.includes(value)) hub.wrongPicks.push(value);
+      let text;
+      if (r.game === 'sound') text = `再听一听，注意${r.pos === 'first' ? '最开头' : '最结尾'}的那个音，嘴唇和舌头怎么动～`;
+      else if (r.game === 'pairs') text = '这两个词只差一点点，再听一遍，注意嘴巴张开的大小～';
+      else if (r.game === 'rhyme') text = '再听一听结尾的音，哪个和它听起来一样呢？';
+      else text = `再看看字母的样子：${r.set.tip} 慢慢来，再选一次～`;
+      hub.feedback = { type: 'wrong', text };
+      sfx.wrong();
+      render();
+    }
+  }
+  function placeHubTile(tileId, slotIndex) {
+    const r = currentHubRound();
+    const B = hubBuildState();
+    if (!r || !B || hub.solved || hub.mode !== 'play' || hub.finished) return;
+    const tile = B.tiles.find((t) => t.id === tileId);
+    if (!tile || tile.used) return;
+    let idx = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < B.slots.length ? slotIndex : B.slots.findIndex((s) => !s);
+    if (idx < 0) return;
+    const occupant = B.slots[idx];
+    if (occupant) {
+      const old = B.tiles.find((t) => t.id === occupant);
+      if (old) old.used = false;
+    }
+    B.slots[idx] = tileId;
+    tile.used = true;
+    hub.dragTile = null;
+    if (B.slots.every(Boolean)) checkHubBuild();
+    else { hub.feedback = null; render(); }
+  }
+  function checkHubBuild() {
+    const r = currentHubRound();
+    const B = hubBuildState();
+    if (!r || !B) return;
+    const guess = B.slots.map((id) => { const t = B.tiles.find((x) => x.id === id); return t ? t.ch : ''; }).join('');
+    if (guess === String(r.word.en).toLowerCase()) {
+      hub.solved = true;
+      if (hub.firstTry) hub.score += 1;
+      hub.feedback = {
+        type: 'correct',
+        text: hub.firstTry
+          ? `一次就拼对啦！${r.word.en} 拼得又快又准，小脑袋真灵活！`
+          : `你听一听、调一调，终于拼对啦！${r.word.en}，这份坚持真了不起！`
+      };
+      sfx.correct();
+      render();
+      speech.speak(r.word.en);
+    } else {
+      hub.firstTry = false;
+      hub.attempted = true;
+      B.wrongOnce = true;
+      B.slots = B.slots.map(() => null);
+      B.tiles.forEach((t) => { t.used = false; });
+      hub.feedback = { type: 'wrong', text: '差一点点！再听一听开头、中间和结尾的音，按顺序放字母试试～' };
+      sfx.wrong();
+      render();
+      speech.speak(r.word.en);
+    }
+  }
+  function clearHubBuild() {
+    const B = hubBuildState();
+    if (!B || hub.solved) return;
+    B.slots = B.slots.map(() => null);
+    B.tiles.forEach((t) => { t.used = false; });
+    hub.feedback = null;
+    render();
+  }
+  function removeHubSlot(slotIndex) {
+    const B = hubBuildState();
+    if (!B || hub.solved) return;
+    const id = B.slots[slotIndex];
+    if (!id) return;
+    const t = B.tiles.find((x) => x.id === id);
+    if (t) t.used = false;
+    B.slots[slotIndex] = null;
+    render();
+  }
+
+  function renderHubMenu() {
+    const cards = HUB_GAME_META.map((g) => `
+      <article class="hub-game-card hub-${g.id}">
+        <span class="hub-game-emoji" aria-hidden="true">${g.emoji}</span>
+        <span class="hub-game-tag">${esc(g.tag)}</span>
+        <h3>${esc(g.title)}</h3>
+        <p>${esc(g.desc)}</p>
+        <button type="button" class="btn btn-primary hub-start-btn" data-action="hub-start" data-game="${g.id}" aria-label="开始玩：${esc(g.title)}"><span aria-hidden="true">▶</span> 开始玩</button>
+      </article>`).join('');
+    return `
+      <section class="hub-menu" aria-labelledby="hub-games-title">
+        <div class="section-heading">
+          <div><p class="eyebrow dark">🕵️ 5 个小游戏</p><h2 id="hub-games-title">今天想练哪一对小耳朵？</h2></div>
+          <p class="section-sub">每次 5 道小题，没有倒计时、不计分排名，答错会温柔提示，可以一直试到会。</p>
+        </div>
+        <div class="hub-game-grid">${cards}</div>
+      </section>
+      <section class="hub-extra-grid">
+        <article class="card hub-mouth-card">
+          <span class="hub-extra-art" aria-hidden="true">👄</span>
+          <div>
+            <p class="eyebrow dark">26 个字母音</p>
+            <h3>口型小图与发音要领</h3>
+            <p>每个字母音都有一张小口型图和一句发音要领，对着小镜子做一做口型，再听一听例词吧。</p>
+          </div>
+          <button type="button" class="btn btn-sun" data-action="hub-mode" data-mode="mouth"><span aria-hidden="true">👄</span> 看看口型</button>
+        </article>
+        <article class="card hub-chant-card">
+          <span class="hub-extra-art" aria-hidden="true">🎵</span>
+          <div>
+            <p class="eyebrow dark">可选 · 韵律歌</p>
+            <h3>字母韵律歌 &amp; 词族韵律歌</h3>
+            <p>拍着小手跟着念，押韵的句子最好记；想听就听，不想听也可以跳过。</p>
+          </div>
+          <button type="button" class="btn btn-ghost" data-action="hub-mode" data-mode="chant"><span aria-hidden="true">🎵</span> 去听歌谣</button>
+        </article>
+      </section>
+      ${renderChantPanel(false)}`;
+  }
+
+  function renderHubFeedback() {
+    if (!hub.feedback) return '<div class="hub-feedback is-idle" role="status" aria-live="polite"><span aria-hidden="true">👂</span> 没听清可以多点几次小喇叭，选错了也没关系，慢慢来～</div>';
+    const text = hub.feedback.text;
+    return `<div class="hub-feedback is-${hub.feedback.type}" role="status" aria-live="polite">
+      <span class="hub-fb-emoji" aria-hidden="true">${hub.feedback.type === 'correct' ? '🎉' : '💛'}</span>
+      <span class="hub-fb-text">${esc(text)}</span>
+      ${speakChipHTML(text, '🔊 读反馈', 'is-small')}
+    </div>`;
+  }
+
+  function renderHubPlay() {
+    if (hub.finished) {
+      const total = hub.rounds.length;
+      const score = hub.score;
+      const meta = hubGameMeta(hub.game);
+      const praise = score >= Math.max(1, total - 1)
+        ? '小耳朵和小脑袋都转得飞快，一次就答对了这么多题！'
+        : score > 0
+          ? '你认真听、慢慢试，答对了好几题，这份坚持真了不起！'
+          : '没关系，小侦探第一次探案都要多听几遍，再玩一次一定更熟练！';
+      return `
+        <div class="card hub-result">
+          <span class="done-emoji" aria-hidden="true">🕵️</span>
+          <h2>${esc(meta.title)} · 完成啦！</h2>
+          <p class="hub-result-score"><strong>${score}</strong><span> / ${total} 题一次就答对</span></p>
+          <p class="hub-result-praise">${esc(praise)}</p>
+          <div class="hub-result-actions">
+            <button type="button" class="btn btn-primary btn-lg" data-action="hub-start" data-game="${esc(meta.id)}"><span aria-hidden="true">🔁</span> 再玩一次</button>
+            <button type="button" class="btn btn-ghost btn-lg" data-action="hub-mode" data-mode="menu"><span aria-hidden="true">🗂️</span> 换个游戏</button>
+          </div>
+          <p class="dialogue-tip">小侦探练习只是练小耳朵，不会改变星星和每日目标，随时都可以来玩一局。</p>
+        </div>`;
+    }
+    const r = currentHubRound();
+    if (!r) return '';
+    const meta = hubGameMeta(r.game);
+    const dots = hub.rounds.map((_, i) => `<span class="hub-dot ${i === hub.index ? 'is-current' : i < hub.index ? 'is-done' : ''}"></span>`).join('');
+    const prompt = hubPromptText(r);
+    let stage = '';
+    if (r.game === 'sound') {
+      const opts = r.options.map((o) => {
+        const isCorrect = hub.solved && o.value === r.answer;
+        const isWrong = hub.wrongPicks.includes(o.value);
+        return `<button type="button" class="hub-choice hub-phoneme ${isCorrect ? 'is-correct' : ''} ${isWrong ? 'is-wrong' : ''}" data-action="hub-answer" data-value="${esc(o.value)}" ${hub.solved || isWrong ? 'disabled' : ''} aria-label="音 ${esc(o.value)}${isWrong ? '，再听听' : ''}">
+          <span class="hub-phoneme-text">${esc(o.label)}</span>
+          ${isCorrect ? '<span class="hub-tick" aria-hidden="true">✓</span>' : ''}
+        </button>`;
+      }).join('');
+      stage = `
+        <div class="hub-word-card">
+          <span class="hub-word-emoji" aria-hidden="true">${esc(r.word.emoji || '🔤')}</span>
+          <div><strong class="hub-word-en">${esc(r.word.en)}</strong><small>${esc(r.word.zh)} · 押韵 -${esc(r.word.rime)}</small></div>
+          <span class="hub-ask-badge">${r.pos === 'first' ? '开头音？' : '结尾音？'}</span>
+        </div>
+        <div class="hub-choice-grid is-three" role="group" aria-label="选择音素">${opts}</div>
+        <p class="hub-mini-tip">💡 音素小提示：开头音就是这个单词最前面发出来的声音，结尾音是最后发出来的声音。</p>`;
+    } else if (r.game === 'pairs') {
+      const opts = r.options.map((o) => {
+        const isCorrect = hub.solved && o.value === r.targetKey;
+        const isWrong = hub.wrongPicks.includes(o.value);
+        return `<button type="button" class="hub-pair-card ${isCorrect ? 'is-correct' : ''} ${isWrong ? 'is-wrong' : ''}" data-action="hub-answer" data-value="${o.value}" ${hub.solved || isWrong ? 'disabled' : ''} aria-label="选 ${esc(o.word.en)} ${esc(o.word.zh)}">
+          <span class="hub-pair-emoji" aria-hidden="true">${esc(o.word.emoji || '🖼️')}</span>
+          <strong>${esc(o.word.en)}</strong>
+          <small>${esc(o.word.zh)}</small>
+          ${isCorrect ? '<span class="hub-tick" aria-hidden="true">✓</span>' : ''}
+          ${isWrong ? '<span class="hub-cross" aria-hidden="true">↺</span>' : ''}
+        </button>`;
+      }).join('');
+      stage = `
+        <div class="hub-choice-grid is-two">${opts}</div>
+        ${hub.solved ? `<div class="hub-focus-tip"><span aria-hidden="true">💡</span><div><strong>${esc(r.pair.a.en)} ${esc(r.pair.a.emoji)} ↔ ${esc(r.pair.b.en)} ${esc(r.pair.b.emoji)}</strong><p>${esc(r.pair.focus)}</p></div></div>` : '<p class="hub-mini-tip">💡 这两个词只差一个音，仔细听听嘴巴是张大还是收小～</p>'}`;
+    } else if (r.game === 'build') {
+      const B = hubBuildState();
+      const slots = B.slots.map((id, i) => {
+        const tile = id ? B.tiles.find((t) => t.id === id) : null;
+        return `<button type="button" class="cvc-slot ${tile ? 'is-filled' : ''} ${hub.solved ? 'is-correct' : ''}" data-action="hub-slot" data-slot="${i}" data-slot-index="${i}" ${hub.solved ? 'disabled' : ''} aria-label="第 ${i + 1} 个字母格${tile ? '：' + esc(tile.ch) + '，点一下拿回来' : '，空着'}">${tile ? esc(tile.ch) : ''}</button>`;
+      }).join('');
+      const tiles = B.tiles.map((t) => `<button type="button" class="cvc-tile ${t.used ? 'is-used' : ''}" data-action="hub-tile" data-tile="${t.id}" data-ch="${esc(t.ch)}" draggable="${t.used || hub.solved ? 'false' : 'true'}" ${t.used || hub.solved ? 'disabled' : ''} aria-label="字母 ${esc(t.ch)}${t.used ? '，已经用过' : ''}">${esc(t.ch)}</button>`).join('');
+      stage = `
+        <div class="hub-build">
+          <div class="hub-build-hint">
+            <span class="hub-build-emoji" aria-hidden="true">${esc(r.word.emoji || '🔤')}</span>
+            <span><strong>${esc(r.word.zh)}</strong><small>${esc(r.word.phonetic)} · ${r.letters.length} 个字母</small></span>
+            ${hub.solved ? `<b class="hub-build-answer">${esc(r.word.en)}</b>` : ''}
+          </div>
+          <div class="cvc-slots" role="group" aria-label="单词字母格">${slots}</div>
+          <div class="cvc-tiles" role="group" aria-label="可选的字母块">${tiles}</div>
+          <div class="hub-build-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="hub-speak"><span aria-hidden="true">🔊</span> 再听一遍</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="hub-build-clear" ${hub.solved ? 'disabled' : ''}><span aria-hidden="true">🧽</span> 清空重拼</button>
+          </div>
+          ${hub.solved ? `<p class="hub-mini-tip">🎉 ${esc(r.word.en)} 拼对啦！点小喇叭听听句子：${esc(r.word.sentence || '')}</p>` : '<p class="hub-mini-tip">💡 可以按顺序点字母，也可以把字母块拖进格子里；点格子里的字母可以拿回来。</p>'}
+        </div>`;
+    } else if (r.game === 'rhyme') {
+      const opts = r.options.map((o) => {
+        const isCorrect = hub.solved && o.value === r.answer;
+        const isWrong = hub.wrongPicks.includes(o.value);
+        return `<button type="button" class="hub-choice hub-rhyme-opt ${isCorrect ? 'is-correct' : ''} ${isWrong ? 'is-wrong' : ''}" data-action="hub-answer" data-value="${esc(o.value)}" ${hub.solved || isWrong ? 'disabled' : ''} aria-label="选 ${esc(o.word.en)} ${esc(o.word.zh)}">
+          <span class="hub-rhyme-emoji" aria-hidden="true">${esc(o.word.emoji || '🖼️')}</span>
+          <strong>${esc(o.word.en)}</strong>
+          <small>${esc(o.word.zh)}</small>
+          ${isCorrect ? '<span class="hub-tick" aria-hidden="true">✓</span>' : ''}
+        </button>`;
+      }).join('');
+      stage = `
+        <div class="hub-word-card">
+          <span class="hub-word-emoji" aria-hidden="true">${esc(r.word.emoji || '🔤')}</span>
+          <div><strong class="hub-word-en">${esc(r.word.en)}</strong><small>${esc(r.word.zh)} · 词族 -${esc(r.word.rime)}</small></div>
+          <span class="hub-ask-badge">-${esc(r.family)} 家族？</span>
+        </div>
+        <div class="hub-choice-grid is-three" role="group" aria-label="选择押韵的词">${opts}</div>
+        ${hub.solved ? `<div class="hub-focus-tip"><span aria-hidden="true">🎵</span><div><strong>${esc(r.word.en)} 和 ${esc(r.options.find((o) => o.value === r.answer)?.word.en || '')} 押韵</strong><p>它们的结尾都是 -${esc(r.family)} 的音，读起来像好朋友一样顺口。</p></div></div>` : '<p class="hub-mini-tip">💡 押韵就是结尾的音一样，比如 cat、hat、bat 都以 -at 结尾。</p>'}`;
+    } else if (r.game === 'lookalike') {
+      const opts = r.options.map((o) => {
+        const isCorrect = hub.solved && o.value === r.answer;
+        const isWrong = hub.wrongPicks.includes(o.value);
+        return `<button type="button" class="hub-letter-opt ${isCorrect ? 'is-correct' : ''} ${isWrong ? 'is-wrong' : ''}" data-action="hub-answer" data-value="${esc(o.value)}" ${hub.solved || isWrong ? 'disabled' : ''} aria-label="字母 ${esc(o.label)}"><span class="hub-letter-glyph">${esc(o.label)}</span><span class="hub-letter-both">${esc(o.label.toUpperCase())} ${esc(o.label)}</span>${isCorrect ? '<span class="hub-tick" aria-hidden="true">✓</span>' : ''}</button>`;
+      }).join('');
+      stage = `
+        <div class="hub-choice-grid is-letters" role="group" aria-label="选择字母">${opts}</div>
+        ${hub.solved
+          ? `<div class="hub-focus-tip"><span aria-hidden="true">🔍</span><div><strong>${esc(r.set.title)}</strong><p>${esc(r.set.tip)}</p></div></div>`
+          : `<p class="hub-mini-tip">💡 小侦探看仔细：${esc(r.set.title)} 长得很像，先听清楚，再看清楚字形再选哦。</p>`}`;
+    }
+    const nextLabel = hub.index >= hub.rounds.length - 1 ? '看成绩 🎉' : '下一题 →';
+    return `
+      <div class="card hub-stage" data-hub-game="${esc(r.game)}">
+        <div class="hub-stage-top">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="hub-mode" data-mode="menu"><span aria-hidden="true">←</span> 换个游戏</button>
+          <span class="hub-stage-title"><span aria-hidden="true">${meta.emoji}</span> ${esc(meta.title)}</span>
+          <span class="hub-stage-step">第 ${hub.index + 1} / ${hub.rounds.length} 题</span>
+        </div>
+        <div class="hub-dots" aria-hidden="true">${dots}</div>
+        <div class="hub-prompt-row">
+          <button type="button" class="big-speaker hub-speaker" data-action="hub-speak" aria-label="再听一遍 ${esc(hubAudioText(r))}">🔊</button>
+          <p class="hub-prompt">${esc(prompt)} ${speakChipHTML(prompt, '🔊 读题', 'is-small')}</p>
+        </div>
+        ${stage}
+        ${renderHubFeedback()}
+        <div class="hub-stage-actions">
+          ${hub.solved
+            ? `<button type="button" class="btn btn-primary btn-lg hub-next-btn" data-action="hub-next">${nextLabel}</button>`
+            : '<span class="hub-stage-wait">没听清就再点小喇叭，选错了也可以再试一次～</span>'}
+        </div>
+      </div>`;
+  }
+
+  function renderHubMouth() {
+    const letter = MOUTH_TIPS_MAP[hub.mouthLetter] ? hub.mouthLetter : 'A';
+    const tip = MOUTH_TIPS_MAP[letter] || { shape: 'smile', text: '', tip: '' };
+    const grid = LETTERS_A_Z.map((L) => {
+      const t = MOUTH_TIPS_MAP[L] || { shape: 'smile' };
+      const active = L === letter;
+      return `<button type="button" class="mouth-letter-btn ${active ? 'is-active' : ''}" data-action="hub-mouth-pick" data-letter="${L}" aria-pressed="${active}" aria-label="字母 ${L} 的口型与发音要领">
+        ${mouthShapeHTML(t.shape, 'sm')}
+        <span class="mouth-letter-name">${L}${L.toLowerCase()}</span>
+      </button>`;
+    }).join('');
+    const exRef = LETTER_WORD_INDEX[letter] || null;
+    const ex = exRef ? wordOf(exRef.unitId, exRef.wordId) : null;
+    return `
+      <div class="hub-stage mouth-stage">
+        <div class="hub-stage-top">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="hub-mode" data-mode="menu"><span aria-hidden="true">←</span> 返回拼读小侦探</button>
+          <span class="hub-stage-title"><span aria-hidden="true">👄</span> 26 个字母音 · 口型小图</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="hub-mode" data-mode="chant"><span aria-hidden="true">🎵</span> 韵律歌</button>
+        </div>
+        <div class="mouth-letter-grid" role="group" aria-label="选择字母">${grid}</div>
+        <div class="card mouth-focus" data-letter="${letter}">
+          <div class="mouth-focus-art">
+            <span class="mouth-focus-letter" aria-hidden="true">${letter}${letter.toLowerCase()}</span>
+            ${mouthShapeHTML(tip.shape, 'xl')}
+            <button type="button" class="btn btn-primary" data-action="hub-mouth-speak" data-letter="${letter}"><span aria-hidden="true">🔊</span> 听字母 ${letter} 的发音</button>
+          </div>
+          <div class="mouth-focus-text">
+            <p class="eyebrow dark">字母 ${letter} · 发音要领</p>
+            <h3>${esc(tip.text)}</h3>
+            <p class="mouth-tip-line"><span aria-hidden="true">💡</span> ${esc(tip.tip)}</p>
+            ${ex ? `<div class="mouth-example"><span class="mouth-example-emoji" aria-hidden="true">${esc(ex.emoji || ex.exampleEn || '')}</span><div><strong>${esc(ex.en)} · ${esc(ex.exampleEn || '')}</strong><small>${esc(ex.exampleZh || ex.zh || '')}${ex.sentence ? ' · ' + esc(ex.sentence) : ''}</small></div><button type="button" class="btn btn-ghost btn-sm" data-action="hub-mouth-example" data-unit="${esc(exRef.unitId)}" data-word="${esc(exRef.wordId)}"><span aria-hidden="true">🔊</span> 听例词</button></div>` : ''}
+            <p class="dialogue-tip">对着小镜子做一做口型，再跟着读一读；读不准没关系，多做几次就越来越像啦。</p>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderChantPanel(withBack) {
+    if (!CHANTS_LIST.length) return '';
+    const cards = CHANTS_LIST.map((c) => {
+      const lines = c.lines.map((ln, i) => `
+        <button type="button" class="chant-line ${i % 2 ? 'is-alt' : ''}" data-action="chant-line" data-chant="${esc(c.id)}" data-line="${i}" aria-label="听第 ${i + 1} 句：${esc(ln.en)}">
+          <span class="chant-no" aria-hidden="true">${i + 1}</span>
+          <span class="chant-text"><strong>${esc(ln.en)}</strong><small>${esc(ln.zh)}</small></span>
+          <span class="chant-play" aria-hidden="true">🔊</span>
+        </button>`).join('');
+      return `
+        <article class="chant-card" data-chant-card="${esc(c.id)}">
+          <div class="chant-head">
+            <div><p class="eyebrow dark">🎵 可选韵律歌</p><h3>${esc(c.title)}</h3><small>${esc(c.subtitle)}</small></div>
+            <div class="chant-actions">
+              <button type="button" class="btn btn-sun btn-sm" data-action="chant-play" data-chant="${esc(c.id)}"><span aria-hidden="true">▶</span> 拍手念一念</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="chant-stop"><span aria-hidden="true">⏹</span> 停一停</button>
+            </div>
+          </div>
+          <div class="chant-lines">${lines}</div>
+        </article>`;
+    }).join('');
+    return `
+      <section class="chant-section ${withBack ? 'is-page' : ''}" aria-label="可选韵律歌">
+        ${withBack ? `<div class="hub-stage-top"><button type="button" class="btn btn-ghost btn-sm" data-action="hub-mode" data-mode="menu"><span aria-hidden="true">←</span> 返回拼读小侦探</button><span class="hub-stage-title"><span aria-hidden="true">🎵</span> 字母 &amp; 词族韵律歌</span><span></span></div>` : ''}
+        ${withBack ? '' : '<div class="section-heading chant-section-head"><div><p class="eyebrow dark">🎵 可选 · 拍手念一念</p><h2>韵律歌，顺口又好记</h2></div><p class="section-sub">点一句听一句，或者「拍手念一念」跟着连播；不想听随时可以停，不扣星、不打断。</p></div>'}
+        <div class="chant-grid">${cards}</div>
+      </section>`;
+  }
+
+  const chantPlayer = { token: 0, timer: null, active: false, chantId: null, index: -1 };
+  function setChantHighlight(chantId, index) {
+    document.querySelectorAll('.chant-line').forEach((el) => {
+      el.classList.toggle('is-speaking', el.dataset.chant === chantId && Number(el.dataset.line) === index);
+    });
+    document.querySelectorAll('[data-action="chant-play"]').forEach((b) => {
+      const on = chantPlayer.active && b.dataset.chant === chantId;
+      b.classList.toggle('is-playing', on);
+      b.innerHTML = on ? '<span aria-hidden="true">⏹</span> 停止' : '<span aria-hidden="true">▶</span> 拍手念一念';
+    });
+  }
+  function stopChant() {
+    chantPlayer.token += 1;
+    if (chantPlayer.timer) { clearTimeout(chantPlayer.timer); chantPlayer.timer = null; }
+    const wasActive = chantPlayer.active;
+    chantPlayer.active = false;
+    chantPlayer.chantId = null;
+    chantPlayer.index = -1;
+    if (wasActive) speech.stop();
+    document.querySelectorAll('.chant-line.is-speaking').forEach((el) => el.classList.remove('is-speaking'));
+    document.querySelectorAll('[data-action="chant-play"]').forEach((b) => {
+      b.classList.remove('is-playing');
+      b.innerHTML = '<span aria-hidden="true">▶</span> 拍手念一念';
+    });
+  }
+  function speakChantLine(chantId, index, auto) {
+    const chant = CHANTS_LIST.find((c) => c.id === chantId);
+    if (!chant || !chant.lines.length) return;
+    if (chantPlayer.timer) { clearTimeout(chantPlayer.timer); chantPlayer.timer = null; }
+    const token = ++chantPlayer.token;
+    const i = Math.max(0, Math.min(chant.lines.length - 1, Number(index) || 0));
+    chantPlayer.active = true;
+    chantPlayer.chantId = chantId;
+    chantPlayer.index = i;
+    setChantHighlight(chantId, i);
+    const started = speech.speak(chant.lines[i].en, {
+      onend: () => {
+        if (token !== chantPlayer.token) return;
+        if (!auto || i >= chant.lines.length - 1) {
+          chantPlayer.active = false;
+          chantPlayer.index = -1;
+          setChantHighlight(chantId, -1);
+          return;
+        }
+        chantPlayer.timer = setTimeout(() => {
+          chantPlayer.timer = null;
+          if (token !== chantPlayer.token) return;
+          speakChantLine(chantId, i + 1, true);
+        }, 380);
+      }
+    });
+    if (!started) {
+      chantPlayer.active = false;
+      chantPlayer.index = -1;
+      setChantHighlight(chantId, -1);
+    }
+  }
+
+  function renderHub() {
+    const entering = app.enter ? 'screen-enter' : '';
+    let inner = '';
+    if (hub.mode === 'play') inner = renderHubPlay();
+    else if (hub.mode === 'mouth') inner = renderHubMouth();
+    else if (hub.mode === 'chant') inner = renderChantPanel(true);
+    else inner = renderHubMenu();
+    return `
+      <div class="top-shell" data-view="hub">
+        ${renderHeader('hub')}
+        <main id="main" class="container page hub-page ${entering}">
+          <section class="page-hero hub-hero">
+            <div>
+              <p class="eyebrow">🔤 拼读小侦探</p>
+              <h1>听一听，辨一辨，拼一拼</h1>
+              <p>这里专门练小耳朵和小嘴巴：首音尾音、最小对立对、听音拼 CVC 词、押韵词族，还有 b d p q 形近字母侦探。练习不改变星星，也没有倒计时，慢慢玩就好。</p>
+              <div class="hub-hero-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-action="go-home"><span aria-hidden="true">←</span> 回探险地图</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="nav" data-view="readwrite"><span aria-hidden="true">📖</span> 去读写乐园</button>
+              </div>
+            </div>
+            <div class="rw-hero-stats">
+              <div class="rw-hero-stat"><span aria-hidden="true">🔍</span><div><strong>${HUB_GAME_META.length}<small> 个</small></strong><small>小侦探游戏</small></div></div>
+              <div class="rw-hero-stat"><span aria-hidden="true">👄</span><div><strong>26<small> 个</small></strong><small>字母口型</small></div></div>
+            </div>
+          </section>
+          ${inner}
+        </main>
+        ${renderBottomNav('hub')}
+      </div>`;
+  }
+
+  /* =====================================================
+     顶部页面
      ===================================================== */
   function getGreeting() {
     const h = new Date().getHours();
@@ -940,6 +2029,87 @@
       </section>`;
   }
 
+  function nextWritingLetter() {
+    return LETTERS_A_Z.find((letter) => !isWritingLetterDone(letter)) || null;
+  }
+
+  /* v8 今日 10 分钟任务卡：到期错词复习 → 推荐星球 → 跟读 / 描红 */
+  function renderTodayPlan() {
+    const due = dueMistakes();
+    const dueWord = due[0] ? wordOf(due[0].unitId, due[0].wordId) : null;
+    const rec = getRecommended();
+    const stage = STAGE_MAP[rec.stage] || STAGES[0];
+    const nextLetter = nextWritingLetter();
+    const dlg = rec.unit.dialogue && !state.units[rec.unit.id].dialogueDone ? rec.unit.dialogue : null;
+    const step1 = dueWord
+      ? {
+          icon: '🔁', title: `到期错词复习 · ${due.length} 个`,
+          desc: `先听 ${esc(dueWord.en)}「${esc(dueWord.zh)}」，再选出它；答错也没关系。`,
+          action: `<button type="button" class="btn btn-sun btn-sm plan-go" data-action="start-review"><span aria-hidden="true">🔁</span> 去复习</button>`
+        }
+      : {
+          icon: '👂', title: '错词热身 · 今天没有到期错词',
+          desc: '错词本很干净，先听一听今天要学的词，磨磨小耳朵。',
+          action: `<button type="button" class="btn btn-ghost btn-sm plan-go" data-action="quick-start" data-unit="${rec.unit.id}" data-stage="learn"><span aria-hidden="true">▶</span> 听一听</button>`
+        };
+    const step2 = {
+      icon: rec.unit.icon || '🪐',
+      title: `推荐星球 · ${rec.unit.name} · ${stage.name}`,
+      desc: rec.hasProgress ? '接着上次的进度继续探险，完成 1 次小探险就算达成今天的小目标。' : '从第一站开始，点一点、听一听，轻松完成 1 次小探险。',
+      action: `<button type="button" class="btn btn-primary btn-sm plan-go" data-action="quick-start" data-unit="${rec.unit.id}" data-stage="${rec.stage}"><span aria-hidden="true">▶</span> ${rec.allDone ? '再复习' : '去探险'}</button>`
+    };
+    const step3 = {
+      icon: nextLetter ? '✍️' : '💬',
+      title: nextLetter ? `跟读 / 描红 · 描一描 ${nextLetter}${nextLetter.toLowerCase()}` : '跟读 / 描红 · 演一演小对话',
+      desc: nextLetter
+        ? `在四线三格里描 ${nextLetter}${nextLetter.toLowerCase()}，再跟着啵啵读一读${dlg ? `「${dlg.title}」` : '这一单元的词'}。`
+        : '26 个字母都描过啦，跟着啵啵读一读、演一演这一单元的小对话吧。',
+      action: nextLetter
+        ? `<button type="button" class="btn btn-ghost btn-sm plan-go" data-action="open-writing" data-letter="${nextLetter}"><span aria-hidden="true">✍️</span> 去描红</button>`
+        : (rec.unit.dialogue ? `<button type="button" class="btn btn-ghost btn-sm plan-go" data-action="open-dialogue" data-unit="${rec.unit.id}"><span aria-hidden="true">💬</span> 演一演</button>` : `<button type="button" class="btn btn-ghost btn-sm plan-go" data-action="open-passage" data-unit="${rec.unit.id}"><span aria-hidden="true">📖</span> 读语篇</button>`)
+    };
+    if (nextLetter && dlg) {
+      step3.action += ` <button type="button" class="btn btn-ghost btn-sm plan-go" data-action="open-dialogue" data-unit="${rec.unit.id}"><span aria-hidden="true">💬</span> 跟读小对话</button>`;
+    }
+    const steps = [step1, step2, step3];
+    return `
+      <section class="card today-plan" aria-labelledby="today-plan-title">
+        <div class="today-plan-head">
+          <div>
+            <p class="eyebrow dark">⏱️ 今日 10 分钟任务卡</p>
+            <h2 id="today-plan-title">今天的小任务，一步一步来</h2>
+          </div>
+          <span class="soft-tag">约 10 分钟 · 没有倒计时</span>
+        </div>
+        <ol class="today-plan-steps">
+          ${steps.map((s, i) => `
+            <li class="plan-step">
+              <span class="plan-step-no" aria-hidden="true">${i + 1}</span>
+              <span class="plan-step-icon" aria-hidden="true">${s.icon}</span>
+              <span class="plan-step-text"><strong>${esc(s.title)}</strong><small>${esc(s.desc)}</small></span>
+              <span class="plan-step-action">${s.action}</span>
+            </li>`).join('')}
+        </ol>
+        <p class="today-plan-foot">完成 1–2 步就很好啦，孩子想停随时停；没有倒计时、没有惩罚，明天继续就很棒。</p>
+      </section>`;
+  }
+
+  function renderHubPromo() {
+    return `
+      <section class="hub-promo" aria-label="拼读小侦探入口">
+        <div class="hub-promo-art" aria-hidden="true">🕵️🔍</div>
+        <div class="hub-promo-text">
+          <p class="eyebrow dark">拼读小侦探 · 练小耳朵</p>
+          <h2>听一听，辨一辨，拼一拼</h2>
+          <p>首尾音听辨、最小对立对（ship / sheep）、听音拼 CVC 词、押韵词族归类、形近字母侦探，还有 26 个字母口型小图和可选韵律歌。</p>
+        </div>
+        <div class="hub-promo-actions">
+          <button type="button" class="btn btn-sun" data-action="nav-hub" data-mode="menu"><span aria-hidden="true">🕵️</span> 进入拼读小侦探</button>
+          <button type="button" class="btn btn-ghost" data-action="nav-hub" data-mode="mouth"><span aria-hidden="true">👄</span> 看字母口型</button>
+        </div>
+      </section>`;
+  }
+
   function renderHome() {
     const rec = getRecommended();
     const goal = state.settings.dailyGoal;
@@ -1011,6 +2181,8 @@
             </section>
           </div>
 
+          ${renderTodayPlan()}
+
           <section class="review-promo ${dueCount ? 'has-due' : ''}" aria-label="错词小复习入口">
             <div class="review-promo-art" aria-hidden="true">🔁</div>
             <div class="review-promo-text">
@@ -1042,6 +2214,8 @@
               <button class="btn btn-ghost" data-action="nav-readwrite" data-tab="write"><span aria-hidden="true">✍️</span> 去描红 <small>${writingLettersDoneCount()}/${LETTERS_A_Z.length}</small></button>
             </div>
           </section>
+
+          ${renderHubPromo()}
 
           ${renderLevelSection()}
 
@@ -1231,6 +2405,13 @@
             <button type="button" class="rw-tab ${tab === 'write' ? 'is-active' : ''}" data-action="rw-tab" data-tab="write" aria-pressed="${tab === 'write'}"><span aria-hidden="true">✍️</span> 四线三格 <small>${wrDone}/${LETTERS_A_Z.length}</small></button>
           </div>
 
+          <div class="rw-hub-entry">
+            <span class="rw-hub-art" aria-hidden="true">🕵️</span>
+            <span class="rw-hub-text"><strong>拼读小侦探</strong><small>首尾音、最小对立对、听音拼 CVC、押韵词族、形近字母，还有 26 个字母口型小图。</small></span>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="nav-hub" data-mode="menu"><span aria-hidden="true">🔍</span> 去练一练</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="nav-hub" data-mode="mouth"><span aria-hidden="true">👄</span> 看口型</button>
+          </div>
+
           ${tab === 'read' ? readPanel : writePanel}
         </main>
         ${renderBottomNav('readwrite')}
@@ -1307,10 +2488,10 @@
       S.feedback = {
         type: 'correct', emoji: graduated ? '🎓' : '🎉',
         html: graduated
-          ? `太棒啦！<strong>${esc(wordHeading(w))}</strong> 连续答对 3 次，从错词本毕业啦！`
+          ? `太棒啦！${specificPraise(S.firstTry ? 'review_first' : 'review_retry')} <strong>${esc(wordHeading(w))}</strong> 连续答对 3 次，从错词本毕业啦！`
           : S.firstTry
-            ? `答对啦！<strong>${esc(wordHeading(w))}</strong> 又熟悉了一点，过几天再见面～`
-            : `答对啦！这个词明天还会来陪你再练一次，没关系～`
+            ? `答对啦！${specificPraise('review_first')} <strong>${esc(wordHeading(w))}</strong> 又熟悉了一点，过几天再见面～`
+            : `答对啦！${specificPraise('review_retry')} 这个词明天还会来陪你再练一次，没关系～`
       };
       sfx.correct();
       render();
@@ -1435,15 +2616,17 @@
             ${isWrong ? '<span class="option-cross" aria-hidden="true">✕</span>' : ''}
           </button>`;
       }).join('');
+      const reviewInstruction = `听一听，选出${letterUnit ? '正确的字母' : phonicsUnit ? '对应的拼读词' : '对应的图片'}；没听清可以多点几次`;
       body = `
         <div class="card review-card">
           <div class="review-progress"><span>第 ${S.index + 1} / ${S.queue.length} 个词</span><span>来自 ${esc(unit.name)}</span></div>
           <div class="quiz-prompt">
             <button type="button" class="big-speaker" data-action="review-speak" aria-label="再听一遍发音">🔊</button>
-            <div class="prompt-main"><strong>${letterUnit ? 'Which letter?' : phonicsUnit ? 'Which word?' : 'What is it?'}</strong><small>听一听，选出${letterUnit ? '正确的字母' : phonicsUnit ? '对应的拼读词' : '对应的图片'}；没听清可以多点几次</small></div>
+            <div class="prompt-main"><strong>${letterUnit ? 'Which letter?' : phonicsUnit ? 'Which word?' : 'What is it?'}</strong><small>${reviewInstruction}</small> ${speakChipHTML(reviewInstruction, '🔊 读题', 'is-small')}</div>
           </div>
-          <div class="feedback-bar ${fb ? 'is-' + fb.type : ''}" role="status" aria-live="polite">${fbHTML}</div>
+          <div class="feedback-bar ${fb ? 'is-' + fb.type : ''}" role="status" aria-live="polite">${fbHTML}${fb ? speakChipHTML(stripTagsText(fb.html), '🔊 读反馈', 'is-small') : ''}</div>
           <div class="option-grid">${options}</div>
+          ${S.solved ? wordContextHTML(w, rec.unitId) : ''}
           <p class="quiz-foot">答错也没关系，这个词过一天会再来陪你练；连续答对 3 次就从错词本毕业啦。</p>
           <div class="review-foot">
             <button type="button" class="btn btn-ghost" data-action="go-home">先回地图</button>
@@ -1542,6 +2725,660 @@
     return `<svg class="six-radar" viewBox="0 0 380 300" role="img" aria-label="六维能力雷达图：${esc(dims.map((d) => `${d.label} ${d.score} 分`).join('，'))}">${rings}${axes}<polygon points="${shape}" class="radar-shape"/>${dots}${labels}</svg>`;
   }
 
+  /* =====================================================
+     v8 家校衔接：复制、周报、亲子任务、打印、档案、投屏
+     ===================================================== */
+  function copyText(text) {
+    const clean = String(text || '');
+    if (!clean) return Promise.resolve(false);
+    try { window.__lastCopiedText = clean; } catch (err) { /* ignore */ }
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (err) { return false; }
+    };
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(clean).then(() => true).catch(() => fallback());
+      }
+    } catch (err) { /* ignore */ }
+    return Promise.resolve(fallback());
+  }
+
+  function weekRangeLabel() {
+    const today = new Date();
+    const start = addDays(today, -6);
+    return `${start.getMonth() + 1}月${start.getDate()}日 - ${today.getMonth() + 1}月${today.getDate()}日`;
+  }
+
+  function canDoListText() {
+    return Object.keys(state.canDo || {}).map((uid) => {
+      const u = UNIT_MAP[uid];
+      const opt = canDoLabel(state.canDo[uid] && state.canDo[uid].value);
+      if (!u || !opt) return '';
+      return `${u.icon}${u.name} ${opt.emoji}${opt.label}`;
+    }).filter(Boolean);
+  }
+
+  function parentTasksText() {
+    return [
+      '【英语小星球 · 亲子小任务】',
+      ...PARENT_TASKS_LIST.map((t, i) => `${i + 1}. ${t.emoji} ${t.title}：${t.text}`),
+      '每天挑一个，5 分钟就够；多夸孩子「敢开口、愿意试」，不说「你怎么又错了」。'
+    ].join('\n');
+  }
+
+  function todayTaskCardText() {
+    const rec = getRecommended();
+    const unit = rec.unit || UNITS[0];
+    const stage = STAGE_MAP[rec.stage] || STAGES[0];
+    const due = dueMistakes();
+    const dueNames = due.slice(0, 4).map((m) => { const w = wordOf(m.unitId, m.wordId); return w ? wordEnOf(w) : ''; }).filter(Boolean);
+    const nextLetter = nextWritingLetter();
+    const psg = unit.passage;
+    const lines = [
+      '【英语小星球 · 今日 10 分钟任务卡】',
+      `👧 孩子：${state.childName}　🗓️ ${todayKey()}`,
+      `① 🔁 到期错词复习（约 2 分钟）：${due.length ? `${due.length} 个词，先听再选：${dueNames.join('、')}${due.length > 4 ? ' 等' : ''}` : '今天没有到期错词，可以直接开始小探险～'}`,
+      `② 🚀 推荐星球（约 5 分钟）：${unit.icon} ${unit.name} · ${stage.icon} ${stage.name}（听一听、拼一拼、连一连或说一说都算 1 次小探险）`,
+      `③ 💬 跟读 / ✍️ 描红（约 3 分钟）：${unit.dialogue ? `演一演小对话「${unit.dialogue.title}」，敢开口就夸；` : (psg ? `读一读小语篇「${psg.title}」，点句子听发音；` : '跟读今天听到的单词；')}${nextLetter ? `描红字母 ${nextLetter}${nextLetter.toLowerCase()}。` : '复习学过的字母。'}`
+    ];
+    if (psg) lines.push(`📖 小语篇：${psg.title}（一页一句的低龄版也很适合睡前读）`);
+    lines.push('✨ 小提示：拆成 2–3 小段也可以；没有倒计时、不排名，多夸孩子「敢开口、愿意试」的具体表现。');
+    lines.push('（进度只保存在这台设备的浏览器里，不上传。）');
+    return lines.join('\n');
+  }
+
+  const DIM_UNIT_HINT = {
+    letters: { unitId: 'letters-ag', act: '在「四线三格」里每天描 1 个字母，再听一听字母名和字母音。' },
+    phonics: { unitId: 'phonics-a', act: '玩一局「听音拼 CVC 词」，从 cat、hat 这样的 -at 词族开始。' },
+    vocab: { unitId: 'colors', act: '选一个主题星球（如 colors 或 animals），把学到的词带进生活里说一说。' },
+    listen: { unitId: '', act: '重玩「听一听」关卡，没听清就多点几次小喇叭再选。' },
+    speak: { unitId: '', act: '和孩子演一演小对话，敢开口、愿意模仿就值得夸奖。' },
+    readwrite: { unitId: '', act: '每天读一篇小语篇、描一个字母，读错写歪都没关系。' }
+  };
+
+  function wordEnOf(w) {
+    return isLetterWord(w) ? `${w.en} ${w.lower || String(w.en).toLowerCase()}` : String(w.en || '');
+  }
+
+  function weeklyReportData() {
+    const week = getLastSevenDays();
+    const weekSessions = week.reduce((sum, d) => sum + d.sessions, 0);
+    const weekStars = week.reduce((sum, d) => sum + d.stars, 0);
+    const doneUnits = UNITS.filter((u) => isUnitComplete(u.id)).length;
+    const streak = getStreak();
+    const dims = sixDimensions();
+    const trend = reportTrend(dims);
+    const deltaAvg = Math.round(REPORT_DIM_KEYS.reduce((sum, k) => sum + (Number(trend.delta[k]) || 0), 0) / REPORT_DIM_KEYS.length);
+    const weakest = dims.slice().sort((a, b) => a.score - b.score)[0];
+    const now = Date.now();
+    const newDone = UNITS.filter((u) => {
+      const us = state.units[u.id];
+      return isUnitComplete(u.id) && us.lastPlayed && us.lastPlayed >= now - 7 * DAY_MS;
+    });
+    const highlights = [];
+    if (weekSessions > 0) highlights.push(`本周探险 ${weekSessions} 次，收获 ${weekStars} 颗星，坚持得很棒！`);
+    else highlights.push('本周还没有开始探险，下周从 1 次小探险开始就很棒。');
+    if (newDone.length) highlights.push(`新点亮星球：${newDone.slice(0, 4).map((u) => `${u.icon}${u.name}`).join('、')}${newDone.length > 4 ? ' 等' : ''}。`);
+    if (dialogueDoneCount() || passageDoneCount()) {
+      highlights.push(`已经演完 ${dialogueDoneCount()} 个小对话、读完 ${passageDoneCount()} 篇小语篇，敢读敢演真棒！`);
+    }
+    const canDoTxt = canDoListText();
+    if (canDoTxt.length) highlights.push(`孩子自己说「我可以」：${canDoTxt.slice(0, 4).join('、')}${canDoTxt.length > 4 ? ' 等' : ''}。`);
+    highlights.push(`六维成长指数 ${trend.curAvg} 分${trend.hasPrev ? `（较上次 ${deltaAvg >= 0 ? '+' : ''}${deltaAvg} 分）` : ''}，每次小尝试都在积累。`);
+
+    const focus = [];
+    if (weakest) {
+      const hint = DIM_UNIT_HINT[weakest.key] || { act: weakest.advice };
+      focus.push(`提升「${weakest.label}」：${hint.act}`);
+    }
+    const due = dueMistakes();
+    if (due.length) {
+      const names = due.slice(0, 3).map((m) => { const w = wordOf(m.unitId, m.wordId); return w ? wordEnOf(w) : ''; }).filter(Boolean);
+      focus.push(`到期错词 ${due.length} 个：${names.join('、')}${due.length > 3 ? ' 等' : ''}，先复习再探险。`);
+    }
+    const nextLetter = nextWritingLetter();
+    focus.push(nextLetter
+      ? `描红：每天描 1 个字母，接着描 ${nextLetter}${nextLetter.toLowerCase()}。`
+      : '描红：26 个字母都描过啦，可以试着在纸上写一写这周学过的词。');
+    if (focus.length < 3) focus.push('每天 10 分钟：到期错词 → 推荐星球 → 跟读 / 描红，完成 1 次小探险就很好。');
+    const focusTop = focus.slice(0, 3);
+
+    const reportText = [
+      '【英语小星球 · 本周成长小周报】',
+      `👧 孩子：${state.childName}`,
+      `🗓️ 时间：${weekRangeLabel()}`,
+      '',
+      '【本周足迹】',
+      `· 探险 ${weekSessions} 次 · 星星 ${weekStars} 颗 · 连续达标 ${streak} 天`,
+      `· 已点亮星球 ${doneUnits}/${UNITS.length} 颗 · 小对话 ${dialogueDoneCount()}/${UNITS.length} 个 · 小语篇 ${passageDoneCount()}/${UNITS.length} 篇 · 描红字母 ${writingLettersDoneCount()}/${LETTERS_A_Z.length} 个`,
+      `· 六维成长指数：${dims.map((d) => `${d.label} ${d.score}`).join(' / ')}（综合 ${trend.curAvg} 分${trend.hasPrev ? `，较上次 ${deltaAvg >= 0 ? '+' : ''}${deltaAvg}` : ''}）`,
+      '',
+      '【这周的闪光点】',
+      ...highlights.map((s) => `· ${s}`),
+      '',
+      '【下周重点】',
+      ...focusTop.map((s, i) => `${i + 1}. ${s}`),
+      '',
+      '【亲子小任务（每天挑一个，5 分钟就够）】',
+      ...PARENT_TASKS_LIST.map((t, i) => `${i + 1}. ${t.emoji} ${t.title}：${t.text}`),
+      '',
+      '温馨提示：每次 10–15 分钟就休息一下眼睛；没有倒计时、不排名，多夸孩子「敢开口、愿意试」的具体表现。',
+      '（本报告由英语小星球根据本机学习记录自动生成，不上传任何数据。）'
+    ].join('\n');
+    return { weekSessions, weekStars, doneUnits, streak, dims, trend, deltaAvg, highlights, focus: focusTop, due, canDoTxt, reportText };
+  }
+
+  /* ---------- 一机多孩档案 ---------- */
+  function profileUpdatedLabel(ts) {
+    const n = Number(ts) || 0;
+    if (!n) return '还没开始';
+    const d = new Date(n);
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return '今天更新';
+    return `${d.getMonth() + 1}月${d.getDate()}日更新`;
+  }
+
+  function persistActiveStateDirect() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+    syncActiveProfile();
+  }
+
+  function switchProfile(id) {
+    if (classroomSession && classroomSession.active) { showToast('先退出课堂投屏模式，再切换档案吧～', '🏫'); return; }
+    const target = profiles.find((p) => p.id === id);
+    if (!target || id === activeProfileId) return;
+    syncActiveProfile();
+    activeProfileId = id;
+    state = normalizeState(JSON.parse(JSON.stringify(target.state)));
+    persistActiveStateDirect();
+    stopDialoguePlay(); stopPassagePlay(); stopTheater(); stopWritingSession(); stopChant(); cleanupDub();
+    app.modal = null; app.review = null;
+    renderModal();
+    navigate('home');
+    showToast(`已切换到「${state.childName}」的档案，进度是分开保存的～`, '👧');
+  }
+
+  function createProfile(name) {
+    if (classroomSession && classroomSession.active) { showToast('先退出课堂投屏模式，再新建档案吧～', '🏫'); return; }
+    if (profiles.length >= 6) { showToast('最多保存 6 个孩子的档案，可以先删除不用的档案～', '📁'); return; }
+    const clean = String(name || '').trim().slice(0, 12) || `宝贝${profiles.length + 1}`;
+    syncActiveProfile();
+    const fresh = defaultState();
+    fresh.childName = clean;
+    fresh.settings = { ...fresh.settings, ...state.settings };
+    const id = `p-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000).toString(36)}`;
+    profiles.push({ id, name: clean, updatedAt: Date.now(), state: JSON.parse(JSON.stringify(fresh)) });
+    activeProfileId = id;
+    state = fresh;
+    persistActiveStateDirect();
+    stopChant(); cleanupDub();
+    app.modal = null;
+    renderModal();
+    navigate('home');
+    showToast(`已新建「${clean}」的档案，从第一颗星球开始探险吧！`, '🎉');
+  }
+
+  function deleteProfile(id) {
+    if (classroomSession && classroomSession.active) { showToast('先退出课堂投屏模式，再删除档案吧～', '🏫'); return; }
+    if (profiles.length <= 1) { showToast('至少要留下一个档案哦～', '💛'); return; }
+    const idx = profiles.findIndex((p) => p.id === id);
+    if (idx < 0) return;
+    const wasActive = id === activeProfileId;
+    const removedName = profiles[idx].name;
+    profiles.splice(idx, 1);
+    if (wasActive) {
+      activeProfileId = profiles[0].id;
+      state = normalizeState(JSON.parse(JSON.stringify(profiles[0].state)));
+      persistActiveStateDirect();
+      app.modal = null;
+      renderModal();
+      navigate('home');
+    } else {
+      try {
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(profiles));
+        localStorage.setItem(PROFILE_ACTIVE_KEY, activeProfileId);
+      } catch (err) { /* ignore */ }
+      render();
+    }
+    showToast(`已删除「${removedName}」的档案${wasActive ? `，现在切换到「${state.childName}」` : ''}`, '🗑');
+  }
+
+  function renderConfirmProfileDelete() {
+    const m = app.modal;
+    const p = profiles.find((x) => x.id === (m && m.id));
+    const name = p ? p.name : '这个孩子';
+    return `
+      <div class="modal-backdrop" data-backdrop="confirm-profile-delete">
+        <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-profile-delete-title" aria-describedby="confirm-profile-delete-desc">
+          <div class="confirm-emoji" aria-hidden="true">🗑</div>
+          <h2 id="confirm-profile-delete-title">确定删除「${esc(name)}」的档案吗？</h2>
+          <p id="confirm-profile-delete-desc">这个档案里的星星、贴纸、描红和错词记录都会一起删除，无法撤销；其他孩子的档案不受影响。</p>
+          <div class="confirm-actions">
+            <button type="button" class="btn btn-ghost btn-lg" data-action="close-modal">先不删</button>
+            <button type="button" class="btn btn-danger btn-lg" data-action="profile-delete-confirm">确定删除</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* ---------- 成长档案导出 / 导入 JSON ---------- */
+  function exportArchiveJSON() {
+    if (classroomSession && classroomSession.active) { showToast('先退出课堂投屏模式，再导出档案吧～', '🏫'); return; }
+    const payload = { app: 'english-planet', version: 8, exportedAt: new Date().toISOString(), childName: state.childName, state };
+    const json = JSON.stringify(payload, null, 2);
+    try { window.__lastExportJSON = json; } catch (err) { /* ignore */ }
+    try {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeName = String(state.childName || '小探险家').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 20) || '小探险家';
+      a.href = url;
+      a.download = `english-planet-${safeName}-${todayKey()}.json`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (err) { /* ignore */ } }, 1500);
+      showToast('成长档案已导出为 JSON，保存在浏览器的下载里啦～', '📤');
+    } catch (err) {
+      showToast('这台设备暂时不能下载文件，请换一个浏览器再试～', '💛');
+    }
+  }
+
+  function parseArchiveJSON(text) {
+    let data = null;
+    try { data = JSON.parse(String(text || '')); } catch (err) { return null; }
+    if (!data || typeof data !== 'object') return null;
+    let raw = null;
+    if (data.app === 'english-planet' && data.state && typeof data.state === 'object') raw = data.state;
+    else if (data.units && typeof data.units === 'object' && data.settings && typeof data.settings === 'object') raw = data;
+    else if (data.state && typeof data.state === 'object' && data.state.units && typeof data.state.units === 'object') raw = data.state;
+    if (!raw) return null;
+    return normalizeState(raw);
+  }
+
+  function applyImportJSON(text) {
+    if (classroomSession && classroomSession.active) { showToast('先退出课堂投屏模式，再导入档案吧～', '🏫'); return false; }
+    const next = parseArchiveJSON(text);
+    if (!next) { showToast('这个文件不是英语小星球的成长档案 JSON，换一个文件试试～', '💛'); return false; }
+    stopDialoguePlay(); stopPassagePlay(); stopTheater(); stopWritingSession(); stopChant(); cleanupDub();
+    state = next;
+    app.modal = null;
+    app.review = null;
+    if (!state.reportHistory.length) recordReportSnapshot();
+    persistActiveStateDirect();
+    navigate('parent');
+    showToast(`导入成功！已恢复「${state.childName}」的成长档案～`, '📥');
+    return true;
+  }
+
+  /* ---------- 打印：A4 练习单与成长页 ---------- */
+  function buildPracticeJob(unitId) {
+    const unit = UNIT_MAP[unitId] || getRecommended().unit || UNITS[0];
+    const unitIdx = Math.max(0, UNITS.findIndex((u) => u.id === unit.id));
+    let letters = [];
+    if (isLetterUnit(unit)) {
+      letters = unit.words.slice(0, 4).map((w) => String(w.en).toUpperCase());
+    } else {
+      const nextIdx = LETTERS_A_Z.findIndex((L) => { const r = state.writing[L]; return !r || !r.upper || !r.lower; });
+      const start = nextIdx >= 0 ? nextIdx : 0;
+      letters = [0, 1, 2, 3].map((i) => LETTERS_A_Z[(start + i) % LETTERS_A_Z.length]);
+    }
+    let cvc = [];
+    if (isPhonicsUnit(unit)) cvc = unit.words.slice(0, 4);
+    else {
+      const start = (unitIdx * 4) % Math.max(1, PHONICS_WORDS.length);
+      const picked = new Set();
+      for (let i = 0; i < PHONICS_WORDS.length && cvc.length < 4; i++) {
+        const w = PHONICS_WORDS[(start + i) % PHONICS_WORDS.length].word;
+        if (!picked.has(w.id)) { picked.add(w.id); cvc.push(w); }
+      }
+    }
+    const themeUnits = levelUnits('theme');
+    let themeWords = [];
+    if (themeUnits.includes(unit)) themeWords = unit.words.slice(0, 4);
+    else {
+      const tUnit = themeUnits[unitIdx % Math.max(1, themeUnits.length)] || themeUnits[0];
+      themeWords = tUnit ? tUnit.words.slice(0, 4) : [];
+    }
+    const passUnits = UNITS.filter((u) => u.passage && u.passage.sentences && u.passage.sentences.length);
+    const psgUnit = (unit.passage && passUnits.includes(unit)) ? unit : (passUnits[unitIdx % Math.max(1, passUnits.length)] || passUnits[0] || null);
+    const psg = psgUnit ? psgUnit.passage : null;
+    const pairOrder = [2, 0, 3, 1, 4, 5].filter((i) => i < themeWords.length);
+
+    const traceLetter = letters.map((L) => `
+      <div class="pr-trace-row">
+        <span class="pr-trace-model">${esc(L)} ${esc(L.toLowerCase())}</span>
+        <span class="pr-trace-ghosts">${Array.from({ length: 6 }).map(() => `<span class="pr-ghost-letter">${esc(L)} ${esc(L.toLowerCase())}</span>`).join('')}</span>
+      </div>`).join('');
+    const cvcRows = cvc.map((w) => `
+      <div class="pr-cvc-item">
+        <span class="pr-cvc-emoji" aria-hidden="true">${esc(w.emoji || '🔤')}</span>
+        <div class="pr-cvc-body">
+          <div class="pr-cvc-head"><strong>${esc(w.onset || '')}</strong> + <strong>${esc(w.rime || '')}</strong> = <span class="pr-ghost-word">${esc(w.en)}</span></div>
+          <div class="pr-cvc-trace">${Array.from({ length: 4 }).map(() => `<span>${esc(w.en)}</span>`).join('')}</div>
+        </div>
+        <small class="pr-cvc-zh">${esc(w.zh || '')}</small>
+      </div>`).join('');
+    const left = themeWords.map((w, i) => `
+      <div class="pr-match-item"><b>${i + 1}.</b><span class="pr-match-art" aria-hidden="true">${wordVisual(w, 'sm')}</span><span class="pr-match-zh">${esc(w.zh || '')}</span></div>`).join('');
+    const right = pairOrder.map((wi, i) => {
+      const w = themeWords[wi];
+      return `<div class="pr-match-item"><b>${String.fromCharCode(65 + i)}.</b><span class="pr-match-en">${esc(w.en)}</span></div>`;
+    }).join('');
+    const passageHTML = psg ? `
+      <div class="pr-psg-head"><strong>${esc(psg.title)}</strong><small>${esc(psg.zhTitle || '')}</small></div>
+      <div class="pr-psg-lines">${psg.sentences.map((s, i) => `<p class="pr-psg-line"><b>${i + 1}.</b> <span>${esc(s.en)}</span><small>${esc(s.zh)}</small></p>`).join('')}</div>
+      ${psg.question ? `<div class="pr-psg-q"><strong>小问答：${esc(psg.question.en)}</strong><span>${esc(psg.question.zh || '')}</span><div class="pr-psg-opts">${psg.question.options.map((o) => `<span>${esc(o.emoji || '')} ${esc(o.label)}</span>`).join('')}</div></div>` : ''}` : '<p class="pr-empty">语篇准备中。</p>';
+    return `
+      <div class="pr-sheet pr-practice">
+        <header class="pr-head">
+          <div><p class="pr-brand">🪐 英语小星球 · 每日 10 分钟</p><h1>A4 练习单 · ${esc(unit.name)}</h1><p class="pr-sub">描红格 · 听音拼读 · 图词配对 · 小语篇</p></div>
+          <div class="pr-name">姓名：__________　日期：__________</div>
+        </header>
+        <section class="pr-section">
+          <h2><span>1</span> ✍️ 描红格：先看示范，再沿着浅灰字母描一描</h2>
+          <div class="pr-trace-grid">${traceLetter}</div>
+          <p class="pr-tip">小提示：大写收在上两格，小写认清位置；写歪也没关系，慢慢来。</p>
+        </section>
+        <section class="pr-section">
+          <h2><span>2</span> 🧩 CVC 拼读：把开头的音和结尾的词族拼起来读一读，再描一描</h2>
+          <div class="pr-cvc-list">${cvcRows}</div>
+        </section>
+        <section class="pr-section">
+          <h2><span>3</span> 🖼️ 图词配对：把左边的图和右边的单词用线连起来</h2>
+          <div class="pr-match"><div class="pr-match-col">${left}</div><div class="pr-match-col is-right">${right}</div></div>
+        </section>
+        <section class="pr-section">
+          <h2><span>4</span> 📖 小语篇：读给爸爸妈妈听，读完做一做小问答</h2>
+          ${passageHTML}
+        </section>
+        <footer class="pr-foot">
+          <p>🌟 今天认真描一描、读一读，就值得一个大大的拥抱！读错、写歪都没关系，敢开口、敢动笔就是进步。</p>
+          <div class="pr-sign"><span>家长签名：____________</span><span>我的星星：☆☆☆</span></div>
+        </footer>
+      </div>`;
+  }
+
+  function buildGrowthJob() {
+    const week = getLastSevenDays();
+    const weekSessions = week.reduce((sum, d) => sum + d.sessions, 0);
+    const weekStars = week.reduce((sum, d) => sum + d.stars, 0);
+    const doneUnits = UNITS.filter((u) => isUnitComplete(u.id)).length;
+    const streak = getStreak();
+    const dims = sixDimensions();
+    const trend = reportTrend(dims);
+    const deltaAvg = Math.round(REPORT_DIM_KEYS.reduce((sum, k) => sum + (Number(trend.delta[k]) || 0), 0) / REPORT_DIM_KEYS.length);
+    const canDoRows = Object.keys(state.canDo || {}).map((uid) => {
+      const u = UNIT_MAP[uid];
+      const rec = state.canDo[uid];
+      const opt = canDoLabel(rec && rec.value);
+      if (!u || !opt) return '';
+      return `<span class="pr-cando-item"><b>${u.icon} ${esc(u.name)}</b> ${opt.emoji} ${esc(opt.label)}</span>`;
+    }).filter(Boolean).join('');
+    const litUnits = UNITS.filter((u) => isUnitComplete(u.id)).map((u) => `<span class="pr-lit-unit">${u.icon} ${esc(u.name)} ${'★'.repeat(state.units[u.id].bestStars || 0)}</span>`).join('');
+    const letterCells = LETTERS_A_Z.map((L) => {
+      const r = state.writing[L] || {};
+      const full = r.upper && r.lower;
+      const half = r.upper || r.lower;
+      return `<span class="pr-letter-cell ${full ? 'is-full' : half ? 'is-half' : ''}">${L}${L.toLowerCase()}${full ? ' ✓' : ''}</span>`;
+    }).join('');
+    const mistakeTop = mistakeList().slice(0, 6).map((m) => {
+      const w = wordOf(m.unitId, m.wordId);
+      return w ? `<span class="pr-mistake">${esc(wordHeading(w))} ${esc(w.zh || '')}</span>` : '';
+    }).filter(Boolean).join('');
+    const dimRows = dims.map((d) => {
+      const dv = trend.delta[d.key] || 0;
+      const deltaTxt = trend.hasPrev ? `（较上次 ${dv > 0 ? '+' : ''}${dv}）` : '';
+      return `<div class="pr-dim-row"><span class="pr-dim-name">${d.emoji} ${esc(d.label)}</span><span class="pr-dim-bar"><i style="width:${Math.max(2, d.score)}%;background:${d.color}"></i></span><b>${d.score}</b><small>${esc(dimLevel(d.score))}${deltaTxt}</small></div>`;
+    }).join('');
+    return `
+      <div class="pr-sheet pr-growth">
+        <header class="pr-head">
+          <div><p class="pr-brand">🪐 英语小星球 · 成长小档案</p><h1>${esc(state.childName)} 的成长页</h1><p class="pr-sub">记录日期：${todayKey()} · 本周探险 ${weekSessions} 次 · 本周星星 ${weekStars} 颗</p></div>
+          <div class="pr-name">🌟 我的星星：${state.stars} 颗</div>
+        </header>
+        <section class="pr-section pr-growth-stats">
+          <div class="pr-stat"><b>${state.stars}</b><small>⭐ 星星</small></div>
+          <div class="pr-stat"><b>${getStickerCount()}</b><small>🎖️ 贴纸</small></div>
+          <div class="pr-stat"><b>${doneUnits}/${UNITS.length}</b><small>🌍 点亮星球</small></div>
+          <div class="pr-stat"><b>${streak}</b><small>🔥 连续达标天</small></div>
+          <div class="pr-stat"><b>${dialogueDoneCount()}/${UNITS.length}</b><small>💬 小对话</small></div>
+          <div class="pr-stat"><b>${passageDoneCount()}/${UNITS.length}</b><small>📖 小语篇</small></div>
+          <div class="pr-stat"><b>${writingLettersDoneCount()}/${LETTERS_A_Z.length}</b><small>✍️ 描红字母</small></div>
+          <div class="pr-stat"><b>${trend.curAvg}</b><small>📊 成长指数</small></div>
+        </section>
+        <section class="pr-section">
+          <h2><span>1</span> 📊 六维成长画像</h2>
+          <div class="pr-dims">${dimRows}</div>
+          <div class="pr-trend"><span class="pr-trend-label">综合成长指数走势（最近 ${trend.spark.length} 次）</span>${renderTrendSpark(trend.spark)}<small>${trend.hasPrev ? `较上次 ${deltaAvg >= 0 ? '+' : ''}${deltaAvg} 分（${esc(formatShortDate(trend.prevAt))} → 现在）` : '继续探险，下一次就能看到变化趋势啦。'}</small></div>
+        </section>
+        <section class="pr-section">
+          <h2><span>2</span> 🌟 孩子的「我可以…」自评</h2>
+          <div class="pr-cando">${canDoRows || '<p class="pr-empty">还没有自评过，下次玩完单元点一点「我可以…」吧。</p>'}</div>
+        </section>
+        <section class="pr-section">
+          <h2><span>3</span> 🪐 已经点亮的星球</h2>
+          <div class="pr-lit">${litUnits || '<p class="pr-empty">第一颗星球正在点亮中，慢慢来～</p>'}</div>
+        </section>
+        <section class="pr-section">
+          <h2><span>4</span> ✍️ 26 个字母描红小足迹</h2>
+          <div class="pr-letters">${letterCells}</div>
+        </section>
+        <section class="pr-section pr-two-col">
+          <div><h2><span>5</span> 🔁 正在巩固的小词</h2><div class="pr-mistakes">${mistakeTop || '<p class="pr-empty">错词本干干净净，真棒！</p>'}</div></div>
+          <div><h2><span>6</span> 💌 爸爸妈妈想对我说</h2><div class="pr-notes"><span></span><span></span><span></span></div></div>
+        </section>
+        <footer class="pr-foot"><p>🌟 每一个小进步都值得被看见：敢开口、愿意试、能坚持，就是最棒的成长。</p></footer>
+      </div>`;
+  }
+
+  function renderPrintModal(m) {
+    const kind = m.kind === 'growth' ? 'growth' : 'practice';
+    const unit = UNIT_MAP[m.unitId] || getRecommended().unit || UNITS[0];
+    const job = kind === 'growth' ? buildGrowthJob() : buildPracticeJob(unit ? unit.id : '');
+    const title = kind === 'growth' ? '成长页 · 可打印' : `A4 练习单 · ${esc(unit ? unit.name : '每日练习')}`;
+    return `
+      <div class="modal-backdrop print-backdrop" data-backdrop="print">
+        <div class="modal print-modal" role="dialog" aria-modal="true" aria-labelledby="print-modal-title">
+          <div class="print-toolbar">
+            <div>
+              <p class="eyebrow dark">🖨️ 打印预览</p>
+              <h2 id="print-modal-title">${title}</h2>
+            </div>
+            <div class="print-toolbar-actions">
+              <button type="button" class="btn btn-primary" data-action="print-run"><span aria-hidden="true">🖨️</span> 打印 / 存为 PDF</button>
+              <button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button>
+            </div>
+          </div>
+          <p class="print-tip">A4 竖版；点「打印 / 存为 PDF」后，浏览器会自动隐藏网页上的按钮，只打印下面的纸面内容。打印设置里可以选「另存为 PDF」。</p>
+          <div class="print-scroll"><div class="print-paper">${job}</div></div>
+        </div>
+      </div>`;
+  }
+
+  /* ---------- 课堂投屏模式（只读展示，不写个人进度） ---------- */
+  function classroomEnsureRoot() {
+    let root = document.getElementById('classroom-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'classroom-root';
+      document.body.appendChild(root);
+    }
+    return root;
+  }
+
+  function startClassroom() {
+    const preferred = (getRecommended().unit) || UNITS[0];
+    classroomSession = { active: true, mode: 'unit', unitId: preferred.id, letter: 'A' };
+    document.body.classList.add('classroom-on');
+    renderClassroom();
+    showToast('课堂投屏模式已开启：只展示，不写入个人进度～', '🏫');
+  }
+
+  function stopClassroom() {
+    const wasActive = !!(classroomSession && classroomSession.active);
+    if (classroomSession) classroomSession.speakToken = (classroomSession.speakToken || 0) + 1;
+    classroomSession = null;
+    document.body.classList.remove('classroom-on');
+    const root = document.getElementById('classroom-root');
+    if (root) root.innerHTML = '';
+    if (wasActive) {
+      render();
+      showToast('已退出课堂投屏，个人进度没有任何变化～', '✅');
+    }
+  }
+
+  function setClassroomUnit(unitId) {
+    if (!classroomSession || !classroomSession.active) return;
+    const unit = UNIT_MAP[unitId];
+    if (!unit) return;
+    classroomSession.speakToken = (classroomSession.speakToken || 0) + 1;
+    speech.stop();
+    classroomSession.unitId = unit.id;
+    classroomSession.mode = 'unit';
+    renderClassroom();
+  }
+
+  function setClassroomLetter(letter) {
+    if (!classroomSession || !classroomSession.active) return;
+    const L = String(letter || 'A').toUpperCase();
+    if (!LETTERS_A_Z.includes(L)) return;
+    classroomSession.speakToken = (classroomSession.speakToken || 0) + 1;
+    speech.stop();
+    classroomSession.letter = L;
+    classroomSession.mode = 'letter';
+    renderClassroom();
+  }
+
+  function renderClassroom() {
+    if (!classroomSession || !classroomSession.active) return;
+    const root = classroomEnsureRoot();
+    const unit = UNIT_MAP[classroomSession.unitId] || UNITS[0];
+    const letter = LETTERS_A_Z.includes(classroomSession.letter) ? classroomSession.letter : 'A';
+    const mode = classroomSession.mode === 'letter' ? 'letter' : 'unit';
+    const unitOpts = COURSE_LEVELS_LIST.map((lv) => {
+      const us = levelUnits(lv.id);
+      return `<optgroup label="${esc(lv.icon + ' ' + lv.name)}">${us.map((u) => `<option value="${esc(u.id)}" ${u.id === unit.id ? 'selected' : ''}>${u.icon} ${esc(u.name)} · ${esc(u.en)}</option>`).join('')}</optgroup>`;
+    }).join('');
+    const letterOpts = LETTERS_A_Z.map((L) => `<option value="${L}" ${L === letter ? 'selected' : ''}>${L} ${L.toLowerCase()}</option>`).join('');
+    const jumpUnits = UNITS.map((u) => `<button type="button" class="classroom-jump-btn classroom-jump-unit ${mode === 'unit' && u.id === unit.id ? 'is-active' : ''}" data-action="classroom-jump-unit" data-unit="${esc(u.id)}" style="--u-color:${u.color}" aria-label="跳到单元 ${esc(u.name)}"><span aria-hidden="true">${u.icon}</span><small>${esc(u.name)}</small></button>`).join('');
+    const jumpLetters = LETTERS_A_Z.map((L) => `<button type="button" class="classroom-jump-btn classroom-jump-letter ${mode === 'letter' && L === letter ? 'is-active' : ''}" data-action="classroom-jump-letter" data-letter="${L}" aria-label="跳到字母 ${L}">${L}</button>`).join('');
+    let main = '';
+    if (mode === 'letter') {
+      const tip = MOUTH_TIPS_MAP[letter] || { shape: 'smile', text: '', tip: '' };
+      const ref = LETTER_WORD_INDEX[letter];
+      const ex = ref ? wordOf(ref.unitId, ref.wordId) : null;
+      const exEn = ex ? (ex.exampleEn || ex.en || '') : '';
+      main = `
+        <div class="classroom-letter-big">
+          <div class="classroom-glyph-wrap">
+            <span class="classroom-glyph" aria-hidden="true">${letter}<small>${letter.toLowerCase()}</small></span>
+            ${mouthShapeHTML(tip.shape, 'xl')}
+          </div>
+          <div class="classroom-letter-info">
+            <p class="classroom-kicker">字母 ${letter} · 发音要领</p>
+            <h2>${esc(tip.text)}</h2>
+            <p class="classroom-mouth-tip">💡 ${esc(tip.tip)}</p>
+            <div class="classroom-big-actions">
+              <button type="button" class="btn btn-sun btn-lg" data-action="classroom-speak-letter" data-letter="${letter}">🔊 听字母 ${letter}</button>
+              ${ex ? `<button type="button" class="btn btn-ghost btn-lg" data-action="speak-ui-text" data-text="${esc(exEn)}">🔊 听例词 ${esc(exEn)}</button>` : ''}
+            </div>
+            ${ex ? `<p class="classroom-example">${esc(ex.emoji || '')} <strong>${esc(exEn)}</strong> ${esc(ex.exampleZh || ex.zh || '')}</p>` : ''}
+          </div>
+        </div>`;
+    } else {
+      const words = unit.words.map((w) => `
+        <button type="button" class="classroom-word" data-action="classroom-speak-word" data-unit="${esc(unit.id)}" data-word="${esc(w.id)}" aria-label="听 ${esc(wordHeading(w))}">
+          <span class="classroom-word-art" aria-hidden="true">${wordVisual(w, 'xl')}</span>
+          <strong class="classroom-word-en">${wordHeadingHTML(w)}</strong>
+          ${isPhonicsWord(w) ? `<span class="classroom-word-chunks">${wordChunksHTML(w)}</span>` : `<small class="classroom-word-zh">${esc(w.zh)}</small>`}
+          ${w.phonetic ? `<span class="classroom-word-ph">${esc(w.phonetic)}</span>` : ''}
+          <span class="classroom-word-play" aria-hidden="true">🔊</span>
+        </button>`).join('');
+      main = `
+        <div class="classroom-unit-head">
+          <span class="classroom-unit-icon" aria-hidden="true">${unit.icon}</span>
+          <div><p class="classroom-kicker">${esc(unit.en)} · ${unit.words.length} 个${isLetterUnit(unit) ? '字母' : isPhonicsUnit(unit) ? '拼读词' : '单词'}</p><h2>${esc(unit.name)}</h2><p>${esc(unit.blurb)}</p></div>
+          <button type="button" class="btn btn-sun btn-lg" data-action="classroom-speak-unit">🔊 读一遍这一单元</button>
+        </div>
+        <div class="classroom-word-grid">${words}</div>`;
+    }
+    root.innerHTML = `
+      <div class="classroom-screen" role="dialog" aria-modal="true" aria-label="课堂投屏模式">
+        <header class="classroom-top">
+          <div class="classroom-brand"><span class="classroom-brand-ico" aria-hidden="true">🏫</span><div><strong>课堂投屏模式</strong><small>大字展示 · 只读不写 · 退出后一切照旧</small></div></div>
+          <div class="classroom-pickers">
+            <label class="classroom-pick"><span>跳单元</span><select id="classroom-unit-select" class="select-input" aria-label="快速跳到单元">${unitOpts}</select></label>
+            <label class="classroom-pick"><span>跳字母</span><select id="classroom-letter-select" class="select-input" aria-label="快速跳到字母">${letterOpts}</select></label>
+          </div>
+          <button type="button" class="btn btn-danger-soft classroom-exit" data-action="classroom-close">退出投屏</button>
+        </header>
+        <main class="classroom-main">${main}</main>
+        <footer class="classroom-foot">
+          <div class="classroom-jump-row"><span class="classroom-jump-label">🪐 快速跳单元</span><div class="classroom-jump-list">${jumpUnits}</div></div>
+          <div class="classroom-jump-row"><span class="classroom-jump-label">🔤 快速跳字母</span><div class="classroom-jump-list is-letters">${jumpLetters}</div></div>
+          <p class="classroom-note">投屏模式不会修改任何星星、错词本或学习进度；点单词或字母可以听发音。</p>
+        </footer>
+      </div>`;
+  }
+
+  function speakClassroomUnit() {
+    if (!classroomSession || !classroomSession.active) return;
+    const unit = UNIT_MAP[classroomSession.unitId] || UNITS[0];
+    const list = unit.words.slice(0, 8);
+    const token = (classroomSession.speakToken || 0) + 1;
+    classroomSession.speakToken = token;
+    const say = (i) => {
+      if (!classroomSession || !classroomSession.active || classroomSession.speakToken !== token) return;
+      if (i >= list.length) return;
+      const text = wordEnOf(list[i]);
+      speech.speak(text, {
+        onend: () => {
+          if (!classroomSession || classroomSession.speakToken !== token) return;
+          setTimeout(() => say(i + 1), 260);
+        }
+      });
+    };
+    say(0);
+  }
+
+  function onDocumentChange(event) {
+    const target = event.target;
+    if (!target) return;
+    if (target.id === 'import-json-input') {
+      const file = target.files && target.files[0];
+      if (!file) return;
+      const finish = (text) => { applyImportJSON(text); };
+      if (typeof file.text === 'function') {
+        file.text().then(finish).catch(() => showToast('读取文件失败，请再试一次～', '💛'));
+      } else {
+        try {
+          const reader = new FileReader();
+          reader.onload = () => finish(String(reader.result || ''));
+          reader.onerror = () => showToast('读取文件失败，请再试一次～', '💛');
+          reader.readAsText(file);
+        } catch (err) { showToast('读取文件失败，请再试一次～', '💛'); }
+      }
+      target.value = '';
+      return;
+    }
+    if (target.id === 'classroom-unit-select') { setClassroomUnit(target.value); return; }
+    if (target.id === 'classroom-letter-select') { setClassroomLetter(target.value); return; }
+  }
+
   function renderParent() {
     const week = getLastSevenDays();
     const weekSessions = week.reduce((sum, d) => sum + d.sessions, 0);
@@ -1552,6 +3389,25 @@
     const dims = sixDimensions();
     const lowestDim = dims.slice().sort((a, b) => a.score - b.score)[0];
     const avgScore = Math.round(dims.reduce((sum, d) => sum + d.score, 0) / dims.length);
+    const trend = reportTrend(dims);
+    const deltaAvg = Math.round(REPORT_DIM_KEYS.reduce((sum, k) => sum + (Number(trend.delta[k]) || 0), 0) / REPORT_DIM_KEYS.length);
+    const weekly = weeklyReportData();
+    const rec = getRecommended();
+    const nextLetter = nextWritingLetter();
+    const currentTask = PARENT_TASKS_LIST.length ? PARENT_TASKS_LIST[parentTaskPick % PARENT_TASKS_LIST.length] : null;
+    const profileCards = profiles.map((p) => {
+      const active = p.id === activeProfileId;
+      const stars = p.state && typeof p.state.stars === 'number' ? p.state.stars : 0;
+      const mistakeCount = p.state && p.state.mistakes ? Object.keys(p.state.mistakes).length : 0;
+      return `<article class="profile-card ${active ? 'is-active' : ''}">
+        <span class="profile-avatar" aria-hidden="true">${esc(Array.from(String(p.name || '小'))[0])}</span>
+        <div class="profile-info"><strong>${esc(p.name)}${active ? ' <em>当前</em>' : ''}</strong><small>${esc(profileUpdatedLabel(p.updatedAt))} · ⭐ ${stars} 颗 · 错词 ${mistakeCount} 个</small></div>
+        <div class="profile-actions">
+          ${active ? '' : `<button type="button" class="btn btn-primary btn-sm" data-action="profile-switch" data-id="${esc(p.id)}">切换</button>`}
+          ${profiles.length > 1 ? `<button type="button" class="btn btn-danger-soft btn-sm" data-action="profile-delete" data-id="${esc(p.id)}">删除</button>` : ''}
+        </div>
+      </article>`;
+    }).join('');
     const levelSummary = COURSE_LEVELS_LIST.map((lv) => {
       const p = levelProgress(lv.id);
       return `${lv.icon} ${esc(lv.name)} ${p.completeUnits}/${p.units.length}`;
@@ -1638,18 +3494,77 @@
             <div class="six-body">
               <div class="six-chart">${renderSixRadar(dims)}</div>
               <div class="six-dims">
-                ${dims.map((d) => `
+                ${dims.map((d) => {
+                  const dv = Number(trend.delta[d.key]) || 0;
+                  return `
                   <div class="dim-row">
                     <div class="dim-top"><span><em aria-hidden="true">${d.emoji}</em> ${esc(d.label)}</span><strong style="color:${d.color}">${d.score}<small> 分</small></strong></div>
                     <div class="dim-bar" aria-hidden="true"><span style="width:${d.score}%;background:${d.color}"></span></div>
-                    <small>${esc(d.detail)} · ${dimLevel(d.score)}</small>
-                  </div>`).join('')}
+                    <small>${esc(d.detail)} · ${dimLevel(d.score)}${trend.hasPrev ? ` · <b class="dim-delta ${dv > 0 ? 'is-up' : dv < 0 ? 'is-down' : 'is-flat'}">较上次 ${dv > 0 ? '+' : ''}${dv}</b>` : ''}</small>
+                  </div>`;
+                }).join('')}
               </div>
+            </div>
+            <div class="six-trend">
+              <div class="six-trend-copy">
+                <p class="eyebrow dark">📈 趋势对比</p>
+                <strong>${trend.hasPrev ? `综合成长指数 ${deltaAvg >= 0 ? '+' : ''}${deltaAvg} 分` : '继续探险，就能看到变化趋势啦'}</strong>
+                <small>${trend.hasPrev ? `对比 ${esc(formatShortDate(trend.prevAt))} 的上次记录 · 当前综合 ${trend.curAvg} 分` : `当前综合成长指数 ${trend.curAvg} 分，每次小尝试都会记在走势里`}</small>
+              </div>
+              <div class="six-trend-spark">${renderTrendSpark(trend.spark)}</div>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="print-growth"><span aria-hidden="true">🖨️</span> 打印成长页</button>
             </div>
             <div class="six-foot">
               <p><strong>分层进度：</strong>${levelSummary}</p>
               <p><strong>陪学建议：</strong>${lowestDim ? esc(lowestDim.advice) : '每天陪孩子玩 10 分钟，慢慢来就好。'}</p>
               <small>评价只根据本设备上的闯关、对话、语篇与描红记录自动计算，用来鼓励孩子，不是考试或排名。</small>
+            </div>
+          </section>
+
+          <section class="card home-school-card" aria-labelledby="home-school-title">
+            <div class="card-heading">
+              <div><p class="eyebrow dark">🏡 家校衔接</p><h2 id="home-school-title">每天 10 分钟，家里和课堂接得上</h2></div>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="print-worksheet" data-unit="${rec.unit.id}"><span aria-hidden="true">🖨️</span> A4 练习单</button>
+            </div>
+            <div class="home-school-grid">
+              <article class="hs-card hs-taskcard">
+                <div class="hs-card-head"><span class="hs-emoji" aria-hidden="true">🗒️</span><div><h3>今日 10 分钟任务卡</h3><small>${esc(todayKey())} · 到期错词 → 推荐星球 → 跟读 / 描红</small></div></div>
+                <ol class="hs-steps">
+                  <li><span aria-hidden="true">🔁</span><div><strong>到期错词复习</strong><small>${due.length ? `今天有 ${due.length} 个词等着再遇见` : '今天没有到期错词，可以直接开始小探险'}</small></div></li>
+                  <li><span aria-hidden="true">🚀</span><div><strong>${rec.unit.icon} ${esc(rec.unit.name)} · ${STAGE_MAP[rec.stage].icon} ${esc(STAGE_MAP[rec.stage].name)}</strong><small>完成 1 次小探险，算上今天的坚持足迹</small></div></li>
+                  <li><span aria-hidden="true">${rec.unit.dialogue ? '💬' : '📖'}</span><div><strong>${rec.unit.dialogue ? `跟读小对话「${esc(rec.unit.dialogue.title)}」` : '读一读小语篇'}${nextLetter ? ` · 描红 ${nextLetter}${nextLetter.toLowerCase()}` : ''}</strong><small>${nextLetter ? '四线三格里描一描，写歪也没关系' : '描过的字母可以再读给爸爸妈妈听'}</small></div></li>
+                </ol>
+                <div class="hs-actions">
+                  <button type="button" class="btn btn-sun btn-sm" data-action="copy-taskcard"><span aria-hidden="true">📋</span> 复制任务卡</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="quick-start" data-unit="${rec.unit.id}" data-stage="${rec.stage}"><span aria-hidden="true">▶</span> 按任务开始</button>
+                </div>
+              </article>
+              <article class="hs-card hs-weekly">
+                <div class="hs-card-head"><span class="hs-emoji" aria-hidden="true">📮</span><div><h3>本周成长小周报</h3><small>${esc(weekRangeLabel())} · 一键复制发给家人</small></div></div>
+                <ul class="hs-highlights">${weekly.highlights.slice(0, 4).map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+                <div class="hs-focus"><strong>下周重点</strong><ol>${weekly.focus.slice(0, 3).map((f) => `<li>${esc(f)}</li>`).join('')}</ol></div>
+                <div class="hs-actions">
+                  <button type="button" class="btn btn-primary btn-sm" data-action="copy-weekly"><span aria-hidden="true">📋</span> 复制周报</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="print-growth"><span aria-hidden="true">🖨️</span> 打印成长页</button>
+                </div>
+              </article>
+              <article class="hs-card hs-parenttask">
+                <div class="hs-card-head"><span class="hs-emoji" aria-hidden="true">${currentTask ? currentTask.emoji : '💌'}</span><div><h3>今日亲子小任务</h3><small>每天挑一个，5 分钟就够</small></div></div>
+                ${currentTask ? `<p class="hs-task-title"><strong>${esc(currentTask.title)}</strong></p>
+                <p class="hs-task-text">${esc(currentTask.text)}</p>
+                <div class="hs-task-dots" aria-hidden="true">${PARENT_TASKS_LIST.map((_, i) => `<span class="${i === parentTaskPick % PARENT_TASKS_LIST.length ? 'is-current' : ''}"></span>`).join('')}</div>
+                <div class="hs-actions">
+                  <button type="button" class="btn btn-sun btn-sm" data-action="copy-parenttask"><span aria-hidden="true">📋</span> 复制这条任务</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="parent-task-next"><span aria-hidden="true">🔁</span> 换一个任务</button>
+                </div>` : '<p class="hs-task-text">亲子小任务准备中～</p>'}
+              </article>
+            </div>
+            <div class="hs-print-row">
+              <div><strong>🖨️ 可打印学习单</strong><small>A4 竖版：描红格、CVC 拼读、图词配对、小语篇；成长页含六维画像、自评与家长寄语栏。</small></div>
+              <div class="hs-print-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-action="print-worksheet" data-unit="${rec.unit.id}"><span aria-hidden="true">🖨️</span> A4 练习单</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="print-growth"><span aria-hidden="true">🖨️</span> 成长页</button>
+              </div>
             </div>
           </section>
 
@@ -1683,6 +3598,38 @@
               ${unitRows}
             </section>
           </div>
+
+          <section class="card family-card" aria-labelledby="family-title">
+            <div class="card-heading">
+              <div><p class="eyebrow dark">👧 一机多孩 · 成长档案</p><h2 id="family-title">每个孩子一份独立成长档案</h2></div>
+              <span class="soft-tag">已保存 ${profiles.length} / 6 份</span>
+            </div>
+            <p class="family-note">档案只保存在这台设备的浏览器里；最多保存 6 个孩子的档案，切换时各自的星星、错词本、描红、自评和六维记录互不影响。</p>
+            <div class="profile-grid">
+              ${profileCards}
+              <div class="profile-new-card">
+                <label for="new-profile-name">新建一个孩子的档案</label>
+                <input id="new-profile-name" class="text-input" type="text" maxlength="12" placeholder="孩子的昵称，例如：朵朵" autocomplete="off">
+                <button type="button" class="btn btn-primary btn-sm" data-action="profile-new"><span aria-hidden="true">➕</span> 新建并开始</button>
+              </div>
+            </div>
+            <div class="archive-row">
+              <div><strong>📦 成长档案导出 / 导入</strong><small>导出为 JSON 文件保存在本机，换设备或重装浏览器时可以导入恢复；文件不会上传到任何地方。</small></div>
+              <div class="archive-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-action="export-json"><span aria-hidden="true">📤</span> 导出档案 JSON</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="import-json"><span aria-hidden="true">📥</span> 导入档案 JSON</button>
+                <input id="import-json-input" type="file" accept=".json,application/json" hidden aria-hidden="true" tabindex="-1">
+              </div>
+            </div>
+          </section>
+
+          <section class="card classroom-card" aria-labelledby="classroom-title">
+            <div class="card-heading">
+              <div><p class="eyebrow dark">🏫 课堂投屏模式</p><h2 id="classroom-title">大字展示，只读不写个人进度</h2></div>
+              <button type="button" class="btn btn-sun" data-action="classroom-open"><span aria-hidden="true">🏫</span> 开启课堂投屏</button>
+            </div>
+            <p class="family-note">投屏模式会放大字母、单词和口型图，可以快速跳单元或字母、点词发音；期间的星星、错词本、自评等所有个人进度都不会写入，退出后恢复原样。</p>
+          </section>
 
           <section class="card settings-card" aria-labelledby="settings-title">
             <div class="card-heading">
@@ -1818,6 +3765,7 @@
           <div class="stage-list">${rows}</div>
           ${dialogueEntry}
           ${passageEntry}
+          ${renderCanDoBlock(unit)}
           <button type="button" class="btn btn-ghost btn-block" data-action="close-modal">先看看别的星球</button>
         </div>
       </div>`;
@@ -1942,6 +3890,143 @@
     say(Math.max(0, Math.min(lines.length - 1, Number(startIndex) || 0)));
   }
 
+  /* v8 本地配音：MediaRecorder 只存在本机内存，不上传；不可用时温柔降级、可跳过 */
+  function dubSupported() {
+    return typeof navigator !== 'undefined' && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+      && typeof window !== 'undefined' && typeof window.MediaRecorder !== 'undefined';
+  }
+  function stopDubTracks() {
+    if (dub.stream) { try { dub.stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ } }
+    dub.stream = null;
+  }
+  function cleanupDub() {
+    try { if (dub.recorder && dub.recorder.state && dub.recorder.state !== 'inactive') dub.recorder.stop(); } catch (err) { /* ignore */ }
+    dub.recorder = null;
+    stopDubTracks();
+    if (dub.audio) { try { dub.audio.pause(); } catch (err) { /* ignore */ } dub.audio = null; }
+    if (dub.url) { try { URL.revokeObjectURL(dub.url); } catch (err) { /* ignore */ } }
+    dub.url = '';
+    dub.chunks = [];
+    dub.status = 'idle';
+    dub.error = '';
+  }
+  function renderDubBody() {
+    if (dub.status === 'unsupported') {
+      return `<div class="dub-head"><strong>🎙️ 我的配音</strong><small>只在本机回放，不上传</small></div>
+        <p class="dub-fallback">这台设备或浏览器暂时不支持本地录音。没关系，可以跳过配音，直接点「听这句」跟着读一读～</p>
+        <div class="dub-actions"><button type="button" class="btn btn-ghost btn-sm" data-action="dialogue-next">跳过配音 →</button></div>`;
+    }
+    if (dub.status === 'error') {
+      return `<div class="dub-head"><strong>🎙️ 我的配音</strong><small>只在本机回放，不上传</small></div>
+        <p class="dub-fallback">${esc(dub.error || '录音没有成功，没关系，可以跳过配音继续～')}</p>
+        <div class="dub-actions"><button type="button" class="btn btn-ghost btn-sm" data-action="dub-start">🔁 再试一次录音</button><button type="button" class="btn btn-ghost btn-sm" data-action="dialogue-next">跳过配音 →</button></div>`;
+    }
+    if (dub.status === 'requesting') {
+      return `<div class="dub-head"><strong>🎙️ 我的配音</strong><small>只在本机回放，不上传</small></div>
+        <p class="dub-status" role="status" aria-live="polite">正在等麦克风权限…如果不想录音，直接点下面的「下一句」跳过就好。</p>`;
+    }
+    if (dub.status === 'recording') {
+      return `<div class="dub-head"><strong>🎙️ 我的配音</strong><small>只在本机回放，不上传</small></div>
+        <p class="dub-status is-recording" role="status" aria-live="polite"><span class="dub-dot" aria-hidden="true"></span> 正在录音…读完这一句，点「停止录音」。</p>
+        <div class="dub-actions"><button type="button" class="btn btn-primary btn-sm" data-action="dub-stop">⏹ 停止录音</button></div>`;
+    }
+    if (dub.status === 'ready' && dub.url) {
+      return `<div class="dub-head"><strong>🎙️ 我的配音</strong><small>只在本机回放，不上传</small></div>
+        <p class="dub-status is-ready" role="status" aria-live="polite">录音好啦！点「回放我的配音」听一听自己的声音，也可以重录或直接下一句。</p>
+        <div class="dub-actions">
+          <button type="button" class="btn btn-sun btn-sm" data-action="dub-play"><span aria-hidden="true">▶</span> 回放我的配音</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="dub-clear"><span aria-hidden="true">🗑</span> 重录</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="dialogue-next">跳过，下一句 →</button>
+        </div>
+        <small class="dub-note">配音只保存在这台设备的临时内存里，不上传，关闭弹窗后自动消失。</small>`;
+    }
+    return `<div class="dub-head"><strong>🎙️ 我的配音</strong><small>只在本机回放，不上传</small></div>
+      <p class="dub-status">想试试自己的声音吗？点一下按钮，读一读这句英文，读完再回放听听。不想录也可以直接跳过～</p>
+      <div class="dub-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="dub-start"><span aria-hidden="true">🎙️</span> 录下我的配音</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="dialogue-next">跳过配音 →</button>
+      </div>`;
+  }
+  function updateDubUI() {
+    const panel = document.getElementById('dub-panel');
+    if (panel) panel.innerHTML = renderDubBody();
+  }
+  async function startDub() {
+    if (dub.status === 'requesting' || dub.status === 'recording') return;
+    if (!dubSupported()) {
+      dub.status = 'unsupported';
+      dub.error = '';
+      updateDubUI();
+      return;
+    }
+    cleanupDub();
+    dub.status = 'requesting';
+    updateDubUI();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (dub.status !== 'requesting') { try { stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ } return; }
+      dub.stream = stream;
+      const rec = new window.MediaRecorder(stream);
+      dub.recorder = rec;
+      dub.chunks = [];
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) dub.chunks.push(e.data); };
+      rec.onstop = () => {
+        stopDubTracks();
+        dub.recorder = null;
+        if (dub.chunks.length) {
+          const blob = new Blob(dub.chunks, { type: (rec.mimeType || 'audio/webm') });
+          if (dub.url) { try { URL.revokeObjectURL(dub.url); } catch (err) { /* ignore */ } }
+          dub.url = URL.createObjectURL(blob);
+          dub.status = 'ready';
+          dub.error = '';
+        } else {
+          dub.status = 'error';
+          dub.error = '没有录到声音，检查一下麦克风，或者先跳过配音～';
+        }
+        updateDubUI();
+      };
+      rec.onerror = () => {
+        dub.status = 'error';
+        dub.error = '录音出了点小问题，没关系，可以跳过配音继续～';
+        stopDubTracks();
+        updateDubUI();
+      };
+      rec.start();
+      dub.status = 'recording';
+      updateDubUI();
+    } catch (err) {
+      stopDubTracks();
+      dub.status = 'error';
+      dub.error = '没有拿到麦克风权限。没关系，可以跳过配音，直接点「听这句」跟读～';
+      updateDubUI();
+    }
+  }
+  function stopDub() {
+    if (dub.recorder && dub.recorder.state && dub.recorder.state !== 'inactive') {
+      try { dub.recorder.stop(); } catch (err) { /* ignore */ }
+    } else {
+      stopDubTracks();
+      if (dub.status === 'recording' || dub.status === 'requesting') {
+        dub.status = 'error';
+        dub.error = '录音没有开始，没关系，可以跳过配音继续～';
+        updateDubUI();
+      }
+    }
+  }
+  function playDub() {
+    if (!dub.url) { updateDubUI(); return; }
+    try {
+      if (dub.audio) { try { dub.audio.pause(); } catch (err) { /* ignore */ } }
+      const audio = new Audio(dub.url);
+      dub.audio = audio;
+      audio.onended = () => { if (dub.audio === audio) dub.audio = null; };
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => showToast('浏览器拦了一下播放，再点一次「回放我的配音」试试～', '🔊'));
+    } catch (err) {
+      showToast('这台设备暂时不能回放录音，可以跳过配音～', '💛');
+    }
+  }
+
   function renderDialogueModal(m) {
     const unit = UNIT_MAP[m.unitId];
     const dlg = unit && unit.dialogue;
@@ -1995,6 +4080,33 @@
       const nextLabel = index >= lines.length - 1
         ? (isBobo ? '🎉 演完啦' : '✓ 我读好啦，演完啦')
         : (isBobo ? '下一句 →' : '我读好啦，下一句 →');
+      const responseCards = isBobo ? [] : buildResponseCards(unit.id, index, ln);
+      const pick = m.cardPick && m.cardPick.en ? m.cardPick : null;
+      const responseHTML = isBobo ? '' : `
+        <div class="response-panel">
+          <div class="response-head"><span class="response-tag">🧩 情境应答卡</span><small>点小喇叭听一听，再选一张最合适的卡回答啵啵吧～</small></div>
+          <div class="response-cards">
+            ${responseCards.map((c) => {
+              const isPicked = pick && pick.en === c.en;
+              const isRight = isPicked && pick.correct;
+              const isWrong = isPicked && !pick.correct;
+              return `<div class="response-card ${isRight ? 'is-correct' : ''} ${isWrong ? 'is-wrong' : ''}">
+                <button type="button" class="response-card-pick" data-action="dialogue-card" data-en="${esc(c.en)}" aria-pressed="${isPicked}" aria-label="选这张应答卡：${esc(c.en)}">
+                  <span class="response-card-emoji" aria-hidden="true">${c.emoji}</span>
+                  <span class="response-card-en">${esc(c.en)}</span>
+                  <span class="response-card-mark" aria-hidden="true">${isRight ? '✓' : isWrong ? '↺' : '选它'}</span>
+                </button>
+                <button type="button" class="response-card-listen" data-action="dialogue-card-speak" data-text="${esc(c.en)}" aria-label="听这句：${esc(c.en)}">🔊</button>
+              </div>`;
+            }).join('')}
+          </div>
+          ${pick
+            ? `<p class="response-feedback ${pick.correct ? 'is-correct' : 'is-wrong'}" role="status" aria-live="polite">${pick.correct
+              ? `🎉 就是这张！${esc(specificPraise('dialogue'))}`
+              : '💛 这张卡也很棒，不过再听一听啵啵问的是什么，选一选更像回答的那张吧～'} ${pick.correct ? speakChipHTML(pick.en, '🔊 读这句', 'is-small') : ''}</p>`
+            : '<p class="response-hint">选对卡片会亮起来；选错了也没关系，可以一直再试。不想选卡也可以直接点「我读好啦」。</p>'}
+        </div>
+        <div class="dub-panel card" id="dub-panel">${renderDubBody()}</div>`;
       body = `
         <div class="roleplay-stage">
           <div class="roleplay-top">
@@ -2009,6 +4121,7 @@
             <strong class="rp-en">${esc(ln.en)}</strong>
             <span class="rp-zh">${esc(ln.zh)}</span>
           </div>
+          ${responseHTML}
           <p class="roleplay-hint" role="status" aria-live="polite">${isBobo
             ? '听一听啵啵怎么说，听完点「下一句」。'
             : `轮到 ${esc(kidName)} 啦！先点「🔊 听这句」跟着读一遍，读好了就点「我读好啦」继续。`}</p>
@@ -2018,7 +4131,7 @@
           <button type="button" class="btn btn-ghost" data-action="dialogue-prev" ${index === 0 ? 'disabled' : ''}><span aria-hidden="true">←</span> 上一句</button>
           <button type="button" class="btn btn-primary btn-lg roleplay-next" data-action="dialogue-next">${nextLabel}</button>
         </div>
-        <p class="dialogue-tip">${isBobo ? '啵啵的台词由家长（或点读）来演，孩子认真听就好。' : '孩子读的时候，多夸夸「敢开口」；读不准也没关系，点「听这句」再跟一遍。'}</p>`;
+        <p class="dialogue-tip">${isBobo ? '啵啵的台词由家长（或点读）来演，孩子认真听就好。' : '孩子读的时候，多夸夸「敢开口」；读不准也没关系，点「听这句」再跟一遍；配音完全可选，不上传。'}</p>`;
     } else if (mode === 'theater') {
       body = renderTheaterBody(m);
     } else {
@@ -2035,6 +4148,7 @@
           <span class="done-emoji" aria-hidden="true">🎭</span>
           <h2 class="done-title">${rw.first ? '小对话演完啦，真棒！' : '又演了一遍，越来越熟练啦！'}</h2>
           <p class="done-sub">你和啵啵一起演完了「${esc(dlg.title)}」。${rw.first ? '对话里的句子已经装进小脑袋啦！' : '多演几遍，这些句子就会变成你自己的英语哦。'}</p>
+          <p class="done-praise">🎉 ${esc(specificPraise('dialogue'))}</p>
           <div class="done-rewards">${rewards}</div>
           ${newStickersHTML}
           <div class="dialogue-actions done-actions">
@@ -2191,12 +4305,33 @@
     let body = '';
     if (mode === 'read') {
       const q = psg.question;
-      const rows = psg.sentences.map((ln, i) => `
+      const sents = psg.sentences;
+      const young = !!m.young;
+      const yIndex = Math.max(0, Math.min(sents.length - 1, Number(m.youngIndex) || 0));
+      const rows = sents.map((ln, i) => `
         <button type="button" class="psg-line" data-action="passage-sentence" data-index="${i}" data-psentence="${i}" aria-label="听第 ${i + 1} 句：${esc(ln.en)}">
           <span class="psg-no" aria-hidden="true">${i + 1}</span>
           <span class="psg-text"><span class="psg-en">${esc(ln.en)}</span><span class="psg-zh">${esc(ln.zh)}</span></span>
           <span class="psg-play" aria-hidden="true">🔊</span>
         </button>`).join('');
+      const yLine = sents[yIndex];
+      const youngDots = sents.map((_, i) => `<button type="button" class="young-dot ${i === yIndex ? 'is-current' : ''}" data-action="passage-young-nav" data-index="${i}" aria-label="跳到第 ${i + 1} 句" aria-current="${i === yIndex}">${i + 1}</button>`).join('');
+      const youngHTML = `
+        <div class="passage-young" data-yindex="${yIndex}">
+          <div class="young-art" aria-hidden="true">${passageYoungEmoji(unit.id, yIndex)}</div>
+          <p class="young-count">🧸 低龄版 · 第 ${yIndex + 1} / ${sents.length} 句</p>
+          <button type="button" class="young-sentence" data-action="passage-sentence" data-index="${yIndex}" data-psentence="${yIndex}" aria-label="听这一句：${esc(yLine.en)}">
+            <span class="young-en">${esc(yLine.en)}</span>
+            <span class="young-zh">${esc(yLine.zh)}</span>
+            <span class="young-play" aria-hidden="true">🔊 点一点听</span>
+          </button>
+          <div class="young-nav">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="passage-young-nav" data-index="${yIndex - 1}" ${yIndex === 0 ? 'disabled' : ''}>← 上一句</button>
+            <div class="young-dots" role="group" aria-label="选择第几句">${youngDots}</div>
+            <button type="button" class="btn btn-primary btn-sm" data-action="passage-young-nav" data-index="${yIndex + 1}" ${yIndex >= sents.length - 1 ? 'disabled' : ''}>下一句 →</button>
+          </div>
+          ${yIndex >= sents.length - 1 ? '<p class="young-done-tip">🎉 一句一句读完啦！做做下面的小问答吧。</p>' : '<p class="young-tip">一页一句，大图配小句；点句子可以再听一遍，慢慢来。</p>'}
+        </div>`;
       const order = Array.isArray(m.optionOrder) && m.optionOrder.length === q.options.length
         ? m.optionOrder : q.options.map((_, i) => i);
       const wrong = Array.isArray(m.wrong) ? m.wrong : [];
@@ -2214,9 +4349,16 @@
       }).join('');
       const feedback = m.feedback || '读完了吗？选一选，看看小脑袋记住了什么。';
       body = `
-        <div class="passage-sheet">
-          <div class="psg-sheet-head"><span class="psg-tag">📖 读一读</span><small>点任意一句听发音</small></div>
-          <div class="psg-lines">${rows}</div>
+        <div class="passage-sheet ${young ? 'is-young' : ''}">
+          <div class="psg-sheet-head">
+            <span class="psg-tag">📖 读一读</span>
+            <div class="psg-view-toggle" role="group" aria-label="语篇显示方式">
+              <button type="button" class="psg-view-btn ${!young ? 'is-active' : ''}" data-action="passage-young-toggle" data-young="0" aria-pressed="${!young}">📄 整页</button>
+              <button type="button" class="psg-view-btn ${young ? 'is-active' : ''}" data-action="passage-young-toggle" data-young="1" aria-pressed="${young}">🧸 低龄版 · 一页一句</button>
+            </div>
+            <small>${young ? '点大图或句子听发音' : '点任意一句听发音'}</small>
+          </div>
+          ${young ? youngHTML : `<div class="psg-lines">${rows}</div>`}
           <div class="passage-actions">
             <button type="button" class="btn btn-ghost" data-action="passage-play-all" aria-label="连播全文"><span aria-hidden="true">▶</span> 连播全文</button>
             <button type="button" class="btn btn-ghost" data-action="theater-open"><span aria-hidden="true">🎬</span> 跟读剧场</button>
@@ -2224,11 +4366,14 @@
         </div>
         <div class="psg-quiz">
           <div class="psg-quiz-head"><span class="psg-quiz-badge">🧠 小问答</span><span class="psg-quiz-reward">${isDone ? '已经领过奖励，温故知新 ✨' : '首次答对 +2⭐'}</span></div>
-          <p class="psg-q"><strong>${esc(q.en)}</strong><span>${esc(q.zh)}</span></p>
+          <p class="psg-q"><strong>${esc(q.en)}</strong><span>${esc(q.zh)}</span> ${speakChipHTML(q.en, '🔊 读题', 'is-small')}</p>
           <div class="psg-options" role="group" aria-label="小问答选项">${options}</div>
-          <p class="psg-feedback" role="status" aria-live="polite">${esc(feedback)}</p>
+          <div class="psg-feedback-row">
+            <p class="psg-feedback" role="status" aria-live="polite">${esc(feedback)}</p>
+            ${speakChipHTML(feedback, '🔊 读反馈', 'is-small')}
+          </div>
         </div>
-        <p class="dialogue-tip">先一句一句听，也可以「连播全文」；想一句一句跟着读，就打开「跟读剧场」，读完再来做小问答。</p>`;
+        <p class="dialogue-tip">先一句一句听，也可以「连播全文」；想一句一句跟着读，就打开「跟读剧场」，读完再来做小问答。低龄版会一句一页配大图，更适合刚开始的小朋友。</p>`;
     } else if (mode === 'theater') {
       body = renderTheaterBody(m);
     } else {
@@ -2245,6 +4390,7 @@
           <span class="done-emoji" aria-hidden="true">📖</span>
           <h2 class="done-title">${rw.first ? '小语篇读完啦，真棒！' : '又读了一遍，越来越熟练啦！'}</h2>
           <p class="done-sub">你读懂了「${esc(psg.title)}」，还答对了小问答。${rw.first ? '故事里的英语已经装进小脑袋啦！' : '多读几遍，这些句子会越来越熟悉哦。'}</p>
+          <p class="done-praise">🎉 ${esc(specificPraise('passage'))}</p>
           <div class="done-rewards">${rewards}</div>
           ${newStickersHTML}
           <div class="dialogue-actions done-actions">
@@ -2996,6 +5142,8 @@
     else if (m && m.type === 'writing') html = renderWritingModal(m);
     else if (m && m.type === 'confirm-exit') html = renderConfirmExit();
     else if (m && m.type === 'confirm-reset') html = renderConfirmReset();
+    else if (m && m.type === 'confirm-profile-delete') html = renderConfirmProfileDelete();
+    else if (m && m.type === 'print') html = renderPrintModal(m);
     root.innerHTML = html;
     document.body.classList.toggle('modal-open', !!html);
     if (html) {
@@ -3014,6 +5162,8 @@
     stopPassagePlay();
     stopTheater();
     stopWritingSession();
+    if (chantPlayer.active) stopChant();
+    cleanupDub();
     app.modal = modal;
     renderModal();
   }
@@ -3025,6 +5175,7 @@
     stopPassagePlay();
     stopTheater();
     stopWritingSession();
+    cleanupDub();
     app.modal = null;
     renderModal();
     if (wasReading) render();
@@ -3442,7 +5593,7 @@
               <p class="prompt-main">${promptMain}</p>
             </div>
           </div>
-          <div class="feedback-bar ${fbClass}" role="status" aria-live="polite">${fbHTML}</div>
+          <div class="feedback-bar ${fbClass}" role="status" aria-live="polite">${fbHTML}${fb ? speakChipHTML(stripTagsText(fb.html), '🔊 读反馈', 'is-small') : ''}</div>
           <div class="option-grid" role="group" aria-label="${optionGroupLabel}">${options}</div>
           <p class="quiz-foot">${foot}</p>
         </div>
@@ -3790,11 +5941,11 @@
       q.solved = true;
       if (q.firstTry) S.firstTryCorrect += 1;
       S.locked = true;
-      S.feedback = { type: 'correct', emoji: '🎉', html: letterUnit
+      S.feedback = { type: 'correct', emoji: '🎉', html: (letterUnit
         ? `答对啦！<strong>${esc(word.en)}</strong> 读作 ${esc(word.phonetic)}`
         : phonicsUnit
           ? `答对啦！<strong class="fb-chunks">${wordChunksHTML(word)}</strong> 读作 ${esc(word.phonetic)}，就是「${esc(word.zh)}」`
-          : `答对啦！<strong>${esc(word.en)}</strong> 就是「${esc(word.zh)}」` };
+          : `答对啦！<strong>${esc(word.en)}</strong> 就是「${esc(word.zh)}」`) + ` ${specificPraise(q.firstTry ? 'listen_first' : 'listen_retry')}` };
       sfx.correct();
       render();
       speakWord(word);
@@ -4129,6 +6280,7 @@
     let html = '';
     if (app.view === 'lesson' && app.lesson) html = renderLesson();
     else if (app.view === 'review') html = renderReview();
+    else if (app.view === 'hub') html = renderHub();
     else if (app.view === 'readwrite') html = renderReadWrite();
     else if (app.view === 'stickers') html = renderStickers();
     else if (app.view === 'parent') html = renderParent();
@@ -4138,13 +6290,16 @@
   }
 
   function navigate(view) {
-    if (!['home', 'readwrite', 'stickers', 'parent', 'review'].includes(view)) view = 'home';
+    if (!['home', 'readwrite', 'stickers', 'parent', 'review', 'hub'].includes(view)) view = 'home';
     clearConfetti();
     clearReviewTimer();
     stopDialoguePlay();
     stopPassagePlay();
     stopTheater();
     stopWritingSession();
+    stopChant();
+    cleanupDub();
+    hub.dragTile = null;
     cleanupLesson();
     app.modal = null;
     app.review = null;
@@ -4163,7 +6318,17 @@
       || action === 'speak-slow' || action === 'dialogue-line' || action === 'dialogue-step-line' || action === 'dialogue-play-all' || action === 'dialogue-mode' || action === 'dialogue-prev' || action === 'dialogue-next'
       || action === 'passage-sentence' || action === 'passage-play-all' || action === 'speak-writing-letter'
       || action === 'review-speak' || action === 'review-answer' || action === 'review-next'
-      || action === 'theater-replay' || action === 'theater-toggle' || action === 'theater-next';
+      || action === 'theater-replay' || action === 'theater-toggle' || action === 'theater-next'
+      || action === 'speak-ui-text' || action === 'hub-start' || action === 'hub-mode' || action === 'hub-answer' || action === 'hub-next' || action === 'hub-speak'
+      || action === 'hub-slot' || action === 'hub-tile' || action === 'hub-build-clear' || action === 'hub-mouth-pick' || action === 'hub-mouth-speak' || action === 'hub-mouth-example'
+      || action === 'chant-line' || action === 'chant-play' || action === 'chant-stop'
+      || action === 'dialogue-card' || action === 'dialogue-card-speak'
+      || action === 'dub-start' || action === 'dub-stop' || action === 'dub-play' || action === 'dub-clear'
+      || action === 'passage-young-toggle' || action === 'passage-young-nav'
+      || action === 'can-do' || action === 'parent-task-next' || action === 'import-json'
+      || action === 'eye-care-ok' || action === 'eye-care-snooze'
+      || action === 'classroom-speak-letter' || action === 'classroom-speak-word' || action === 'classroom-speak-unit'
+      || action === 'classroom-jump-unit' || action === 'classroom-jump-letter';
     if (!quiet) sfx.click();
     switch (action) {
       case 'nav': navigate(el.dataset.view); break;
@@ -4185,6 +6350,8 @@
         const mode = el.dataset.mode === 'play' ? 'play' : 'read';
         stopDialoguePlay();
         stopTheater();
+        cleanupDub();
+        m.cardPick = null;
         m.mode = mode;
         m.index = 0;
         m.speaking = null;
@@ -4233,6 +6400,8 @@
         const lines = unit.dialogue.lines;
         const i = Math.max(0, Math.min(lines.length - 1, (Number(m.index) || 0) - 1));
         stopDialoguePlay();
+        cleanupDub();
+        m.cardPick = null;
         m.mode = 'play';
         m.index = i;
         m.speaking = null;
@@ -4249,6 +6418,8 @@
         const lines = unit.dialogue.lines;
         const cur = Math.max(0, Math.min(lines.length - 1, Number(m.index) || 0));
         stopDialoguePlay();
+        cleanupDub();
+        m.cardPick = null;
         if (cur >= lines.length - 1) { completeDialogue(unit.id); break; }
         m.mode = 'play';
         m.index = cur + 1;
@@ -4508,6 +6679,189 @@
       case 'save-settings': saveSettingsFromForm(); break;
       case 'ask-reset': openModal({ type: 'confirm-reset' }); break;
       case 'confirm-reset': resetProgress(); break;
+      /* ---------- v8：拼读小侦探 / 口型 / 歌谣 ---------- */
+      case 'nav-hub': {
+        stopChant();
+        hub.mode = el.dataset.mode === 'mouth' ? 'mouth' : el.dataset.mode === 'chant' ? 'chant' : 'menu';
+        hub.finished = false;
+        hub.feedback = null;
+        navigate('hub');
+        break;
+      }
+      case 'hub-start': startHub(el.dataset.game); break;
+      case 'hub-mode': {
+        const mode = el.dataset.mode === 'mouth' || el.dataset.mode === 'chant' ? el.dataset.mode : 'menu';
+        if (chantPlayer.active) stopChant();
+        hub.mode = mode;
+        hub.finished = false;
+        hub.feedback = null;
+        render();
+        scrollLessonTop();
+        break;
+      }
+      case 'hub-answer': answerHubChoice(el.dataset.value); break;
+      case 'hub-next': hubNextRound(); break;
+      case 'hub-speak': speakHubRound(); break;
+      case 'hub-slot': removeHubSlot(Number(el.dataset.slot)); break;
+      case 'hub-tile': {
+        const B = hubBuildState();
+        if (!B) break;
+        placeHubTile(el.dataset.tile);
+        break;
+      }
+      case 'hub-build-clear': clearHubBuild(); break;
+      case 'hub-mouth-pick': {
+        const L = String(el.dataset.letter || 'A').toUpperCase();
+        if (MOUTH_TIPS_MAP[L]) { hub.mouthLetter = L; render(); }
+        break;
+      }
+      case 'hub-mouth-speak': {
+        const L = String(el.dataset.letter || hub.mouthLetter || 'A').toUpperCase();
+        speech.speak(L);
+        break;
+      }
+      case 'hub-mouth-example': {
+        const w = wordOf(el.dataset.unit, el.dataset.word);
+        if (w) {
+          if (isLetterWord(w) && w.exampleEn) speech.speak(w.exampleEn);
+          else speakWord(w);
+        }
+        break;
+      }
+      case 'chant-line': speakChantLine(el.dataset.chant, Number(el.dataset.line), false); break;
+      case 'chant-play': {
+        const chantId = el.dataset.chant;
+        if (chantPlayer.active && chantPlayer.chantId === chantId) stopChant();
+        else { stopChant(); speakChantLine(chantId, 0, true); }
+        break;
+      }
+      case 'chant-stop': stopChant(); break;
+      case 'speak-ui-text': speakText(el.dataset.text); break;
+      /* ---------- v8：我可以…自评 / 应答卡 / 本地配音 / 低龄语篇 ---------- */
+      case 'can-do': {
+        const m = app.modal;
+        if (!m || m.type !== 'unit') break;
+        const unit = UNIT_MAP[el.dataset.unit || m.unitId];
+        const opt = canDoLabel(el.dataset.value);
+        if (!unit || !opt) break;
+        state.canDo[unit.id] = { value: opt.value, at: Date.now() };
+        saveState();
+        renderModal();
+        showToast(opt.feedback, opt.emoji);
+        break;
+      }
+      case 'dialogue-card': {
+        const m = app.modal;
+        if (!m || m.type !== 'dialogue' || m.mode !== 'play') break;
+        const unit = UNIT_MAP[m.unitId];
+        const ln = unit && unit.dialogue && unit.dialogue.lines[m.index];
+        if (!ln) break;
+        const cards = buildResponseCards(unit.id, m.index, ln);
+        const card = cards.find((c) => c.en === el.dataset.en);
+        if (!card) break;
+        m.cardPick = { en: card.en, correct: !!card.correct };
+        if (card.correct) sfx.correct(); else sfx.wrong();
+        renderModal();
+        if (card.correct) speech.speak(card.en);
+        break;
+      }
+      case 'dialogue-card-speak': speakText(el.dataset.text); break;
+      case 'dub-start': void startDub(); break;
+      case 'dub-stop': stopDub(); break;
+      case 'dub-play': playDub(); break;
+      case 'dub-clear': cleanupDub(); updateDubUI(); break;
+      case 'passage-young-toggle': {
+        const m = app.modal;
+        if (!m || m.type !== 'passage') break;
+        stopPassagePlay();
+        m.young = el.dataset.young === '1';
+        if (m.young) m.youngIndex = 0;
+        renderModal();
+        break;
+      }
+      case 'passage-young-nav': {
+        const m = app.modal;
+        if (!m || m.type !== 'passage') break;
+        const unit = UNIT_MAP[m.unitId];
+        const sents = unit && unit.passage && unit.passage.sentences;
+        if (!sents || !sents.length) break;
+        const idx = Number(el.dataset.index);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= sents.length) break;
+        stopPassagePlay();
+        m.young = true;
+        m.youngIndex = idx;
+        renderModal();
+        speakPassageAt(unit.id, idx, false);
+        break;
+      }
+      /* ---------- v8：家校衔接（复制 / 周报 / 任务 / 打印 / 档案 / 投屏） ---------- */
+      case 'copy-weekly': {
+        copyText(weeklyReportData().reportText).then((ok) => showToast(ok ? '本周成长小周报已复制，可以粘贴发给家人啦～' : '复制没成功，可以手动选择文字复制～', ok ? '📋' : '💛'));
+        break;
+      }
+      case 'copy-taskcard': {
+        copyText(todayTaskCardText()).then((ok) => showToast(ok ? '今日 10 分钟任务卡已复制，发给家人照着做就好～' : '复制没成功，可以手动选择文字复制～', ok ? '📋' : '💛'));
+        break;
+      }
+      case 'copy-parenttask': {
+        const task = PARENT_TASKS_LIST[parentTaskPick % Math.max(1, PARENT_TASKS_LIST.length)];
+        if (!task) break;
+        copyText(`【英语小星球 · 今日亲子小任务】\n${task.emoji} ${task.title}：${task.text}\n每天挑一个，5 分钟就够；多夸孩子「敢开口、愿意试」。`).then((ok) => showToast(ok ? '亲子小任务已复制，发给家人一起玩吧～' : '复制没成功，可以手动选择文字复制～', ok ? '📋' : '💛'));
+        break;
+      }
+      case 'parent-task-next': {
+        const total = Math.max(1, PARENT_TASKS_LIST.length);
+        parentTaskPick = (parentTaskPick + 1) % total;
+        render();
+        const task = PARENT_TASKS_LIST[parentTaskPick];
+        if (task) showToast(`换一个亲子小任务：${task.title}`, task.emoji);
+        break;
+      }
+      case 'print-worksheet': {
+        const wanted = el.dataset.unit && UNIT_MAP[el.dataset.unit] ? el.dataset.unit : ((getRecommended().unit || UNITS[0]).id);
+        openModal({ type: 'print', kind: 'practice', unitId: wanted });
+        break;
+      }
+      case 'print-growth': openModal({ type: 'print', kind: 'growth' }); break;
+      case 'print-run': {
+        try {
+          if (typeof window.print === 'function') window.print();
+          showToast('已打开打印窗口，选「另存为 PDF」也可以哦～', '🖨️');
+        } catch (err) { showToast('这台设备暂时不能打印，可以截图保存～', '💛'); }
+        break;
+      }
+      case 'export-json': exportArchiveJSON(); break;
+      case 'import-json': {
+        const input = document.getElementById('import-json-input');
+        if (input) input.click();
+        break;
+      }
+      case 'profile-switch': switchProfile(el.dataset.id); break;
+      case 'profile-new': {
+        const nameEl = document.getElementById('new-profile-name');
+        createProfile(nameEl ? nameEl.value : '');
+        break;
+      }
+      case 'profile-delete': openModal({ type: 'confirm-profile-delete', id: el.dataset.id }); break;
+      case 'profile-delete-confirm': {
+        const m = app.modal;
+        if (!m || m.type !== 'confirm-profile-delete') break;
+        deleteProfile(m.id);
+        break;
+      }
+      case 'classroom-open': startClassroom(); break;
+      case 'classroom-close': stopClassroom(); break;
+      case 'classroom-jump-unit': setClassroomUnit(el.dataset.unit); break;
+      case 'classroom-jump-letter': setClassroomLetter(el.dataset.letter); break;
+      case 'classroom-speak-letter': speech.speak(String((classroomSession && classroomSession.letter) || el.dataset.letter || 'A')); break;
+      case 'classroom-speak-word': {
+        const w = wordOf(el.dataset.unit, el.dataset.word);
+        if (w) speakWord(w);
+        break;
+      }
+      case 'classroom-speak-unit': speakClassroomUnit(); break;
+      case 'eye-care-ok': dismissEyeCare(false); break;
+      case 'eye-care-snooze': dismissEyeCare(true); break;
       default: break;
     }
   }
@@ -4522,6 +6876,46 @@
     const el = target.closest('[data-action]');
     if (!el || el.disabled) return;
     handleAction(el.dataset.action, el, event);
+  }
+
+  /* ---------- 听音拼 CVC 词：点选 / 拖动字母到空格都行 ---------- */
+  function hubDragSlotFrom(target) {
+    return target instanceof Element ? target.closest('.cvc-slot, [data-action="hub-slot"]') : null;
+  }
+  function onDocumentDragStart(event) {
+    const el = event.target instanceof Element ? event.target.closest('[data-action="hub-tile"]') : null;
+    if (!el || el.disabled) return;
+    hub.dragTile = el.dataset.tile;
+    el.classList.add('is-dragging');
+    try {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', hub.dragTile);
+    } catch (err) { /* ignore */ }
+  }
+  function onDocumentDragOver(event) {
+    const slot = hubDragSlotFrom(event.target);
+    if (!slot || !hub.dragTile) return;
+    event.preventDefault();
+    try { event.dataTransfer.dropEffect = 'move'; } catch (err) { /* ignore */ }
+    slot.classList.add('is-drop');
+  }
+  function onDocumentDragLeave(event) {
+    const slot = hubDragSlotFrom(event.target);
+    if (slot) slot.classList.remove('is-drop');
+  }
+  function onDocumentDrop(event) {
+    const slot = hubDragSlotFrom(event.target);
+    if (!slot || !hub.dragTile) return;
+    event.preventDefault();
+    slot.classList.remove('is-drop');
+    const tileId = hub.dragTile;
+    hub.dragTile = null;
+    placeHubTile(tileId, Number(slot.dataset.slot));
+  }
+  function onDocumentDragEnd() {
+    hub.dragTile = null;
+    document.querySelectorAll('.cvc-tile.is-dragging').forEach((el) => el.classList.remove('is-dragging'));
+    document.querySelectorAll('.cvc-slot.is-drop').forEach((el) => el.classList.remove('is-drop'));
   }
 
   function onDocumentKeydown(event) {
@@ -4558,8 +6952,16 @@
         }
       } catch (err) { /* ignore */ }
     }
+    ensureReportBaseline();
+    startEyeCare();
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('keydown', onDocumentKeydown);
+    document.addEventListener('change', onDocumentChange);
+    document.addEventListener('dragstart', onDocumentDragStart);
+    document.addEventListener('dragover', onDocumentDragOver);
+    document.addEventListener('dragleave', onDocumentDragLeave);
+    document.addEventListener('drop', onDocumentDrop);
+    document.addEventListener('dragend', onDocumentDragEnd);
     render();
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       const register = () => {

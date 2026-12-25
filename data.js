@@ -1058,3 +1058,126 @@ const TIPS = [
 ];
 
 const ENCOURAGEMENTS = ['太棒了！', '真厉害！', '你真棒！', '好耳朵！', '答对啦！'];
+
+/* =========================================================
+   v8：拼读听辨、最小对立对、形近字母、口型要领与韵律歌
+   ========================================================= */
+/* 最小对立对：只差一个音，听一听辨一辨 */
+const MINIMAL_PAIRS = [
+  { a: { en: 'ship', zh: '轮船', emoji: '🚢' }, b: { en: 'sheep', zh: '绵羊', emoji: '🐑' }, focus: '长短元音 /ɪ/ 和 /iː/，一个短促、一个拉长' },
+  { a: { en: 'pan', zh: '平底锅', emoji: '🍳' }, b: { en: 'pen', zh: '钢笔', emoji: '🖊️' }, focus: '/æ/ 嘴巴张大，/e/ 嘴巴半开' },
+  { a: { en: 'map', zh: '地图', emoji: '🗺️' }, b: { en: 'mop', zh: '拖把', emoji: '🧹' }, focus: '/æ/ 和 /ɒ/，一个扁扁的、一个圆圆的' },
+  { a: { en: 'big', zh: '大的', emoji: '🐘' }, b: { en: 'bag', zh: '书包', emoji: '🎒' }, focus: '/ɪ/ 短促，/æ/ 嘴巴张得更大' },
+  { a: { en: 'hot', zh: '热的', emoji: '🥵' }, b: { en: 'hat', zh: '帽子', emoji: '🎩' }, focus: '/ɒ/ 圆嘴巴，/æ/ 扁嘴巴' },
+  { a: { en: 'cup', zh: '杯子', emoji: '🥤' }, b: { en: 'cap', zh: '便帽', emoji: '🧢' }, focus: '/ʌ/ 放松短音，/æ/ 张嘴扁音' },
+  { a: { en: 'pin', zh: '图钉', emoji: '📌' }, b: { en: 'pen', zh: '钢笔', emoji: '🖊️' }, focus: '/ɪ/ 和 /e/，听听嘴巴开合的大小' },
+  { a: { en: 'bag', zh: '书包', emoji: '🎒' }, b: { en: 'bug', zh: '小虫', emoji: '🐞' }, focus: '/æ/ 和 /ʌ/，舌头放松一点就是 /ʌ/' }
+];
+
+/* 形近字母侦探 */
+const LOOKALIKE_SETS = [
+  { id: 'bdpq', letters: ['b', 'd', 'p', 'q'], title: 'b d p q 四兄弟', tip: 'b 的肚子在右边，d 的肚子在左边；p 的尾巴在下面，q 的尾巴在右边。' },
+  { id: 'mn', letters: ['m', 'n'], title: 'm n 两座小桥', tip: 'm 有两个小拱门，n 只有一个小拱门；摸着小肚子读 /m/，摸着鼻子读 /n/。' }
+];
+
+/* 26 个字母音的口型小图分类与发音要领 */
+const MOUTH_TIPS = {
+  A: { shape: 'wide', text: '嘴巴张大，嘴角向两边，像咬一大口苹果。', tip: '字母音 /æ/：apple, apple, /æ/ /æ/ /æ/。' },
+  B: { shape: 'lips', text: '双唇轻轻闭一下再放开，像吹小泡泡。', tip: '字母音 /b/：bag, bag, /b/ /b/ /b/。' },
+  C: { shape: 'teeth', text: '嘴巴微微张开，舌头后部抬起，轻轻送气。', tip: '字母音 /k/：cat, cat, /k/ /k/ /k/。' },
+  D: { shape: 'tongue', text: '舌尖顶一下上面的牙龈，再轻轻弹开。', tip: '字母音 /d/：dog, dog, /d/ /d/ /d/。' },
+  E: { shape: 'smile', text: '嘴巴半开，嘴角向两边，像微笑一样。', tip: '字母音 /e/：egg, egg, /e/ /e/ /e/。' },
+  F: { shape: 'teeth', text: '上牙轻轻碰一下下嘴唇，往外吹气。', tip: '字母音 /f/：fish, fish, /f/ /f/ /f/。' },
+  G: { shape: 'teeth', text: '舌根抬起再放开，声音从喉咙里轻轻出来。', tip: '字母音 /ɡ/：goat, goat, /ɡ/ /ɡ/ /ɡ/。' },
+  H: { shape: 'open', text: '嘴巴自然打开，像给小手哈气一样。', tip: '字母音 /h/：hat, hat, /h/ /h/ /h/。' },
+  I: { shape: 'small', text: '嘴巴微微张开，笑一笑，声音短短的。', tip: '字母音 /ɪ/：ink, ink, /ɪ/ /ɪ/ /ɪ/。' },
+  J: { shape: 'round', text: '双唇微微噘圆，舌头顶一下上牙龈。', tip: '字母音 /dʒ/：juice, juice, /dʒ/ /dʒ/ /dʒ/。' },
+  K: { shape: 'teeth', text: '嘴巴微张，舌根抬起，轻轻送气。', tip: '字母音 /k/：kite, kite, /k/ /k/ /k/。' },
+  L: { shape: 'tongue', text: '舌尖顶住上牙龈，声音从舌头两边溜出来。', tip: '字母音 /l/：lion, lion, /l/ /l/ /l/。' },
+  M: { shape: 'lips', text: '双唇闭紧，声音从鼻子里哼哼出来。', tip: '字母音 /m/：mom, mom, /m/ /m/ /m/。' },
+  N: { shape: 'tongue', text: '舌尖顶住上牙龈，声音从鼻子出来。', tip: '字母音 /n/：nose, nose, /n/ /n/ /n/。' },
+  O: { shape: 'round', text: '嘴巴张成圆圆的小圈，像吹蜡烛前“哦”一声。', tip: '字母音 /ɒ/：orange, orange, /ɒ/ /ɒ/ /ɒ/。' },
+  P: { shape: 'lips', text: '双唇闭一下再放开，送出一小口气。', tip: '字母音 /p/：panda, panda, /p/ /p/ /p/。' },
+  Q: { shape: 'round', text: '嘴巴圆圆地噘起来，再轻轻收一下。', tip: '字母音 /kw/：queen, queen, /kw/ /kw/ /kw/。' },
+  R: { shape: 'round', text: '嘴唇微圆，舌头稍微卷起来。', tip: '字母音 /r/：rabbit, rabbit, /r/ /r/ /r/。' },
+  S: { shape: 'teeth', text: '上下牙轻轻靠近，像小蛇一样“嘶——”地吹气。', tip: '字母音 /s/：sun, sun, /s/ /s/ /s/。' },
+  T: { shape: 'tongue', text: '舌尖顶住上牙龈，再轻轻弹开送气。', tip: '字母音 /t/：tiger, tiger, /t/ /t/ /t/。' },
+  U: { shape: 'open', text: '嘴巴放松半开，短促地“啊”一声。', tip: '字母音 /ʌ/：umbrella, umbrella, /ʌ/ /ʌ/ /ʌ/。' },
+  V: { shape: 'teeth', text: '上牙轻轻碰下嘴唇，让嘴唇微微震动。', tip: '字母音 /v/：van, van, /v/ /v/ /v/。' },
+  W: { shape: 'round', text: '嘴唇收成小圆，像吹蜡烛一样。', tip: '字母音 /w/：watermelon, watermelon, /w/ /w/ /w/。' },
+  X: { shape: 'teeth', text: '先轻轻“磕”一下，再“嘶”地送气，两个音连起来。', tip: '字母音 /ks/：box, box, /ks/ /ks/ /ks/。' },
+  Y: { shape: 'smile', text: '嘴角向两边拉开，声音轻轻滑出来。', tip: '字母音 /j/：yellow, yellow, /j/ /j/ /j/。' },
+  Z: { shape: 'teeth', text: '上下牙靠近，像小蜜蜂一样“嗡嗡”地震动。', tip: '字母音 /z/：zoo, zoo, /z/ /z/ /z/。' }
+};
+
+/* 可选的字母 / 词族韵律歌，点一句听一句 */
+const CHANTS = [
+  {
+    id: 'alphabet',
+    title: '字母韵律歌',
+    subtitle: 'A–Z 字母名和字母音，拍着小手念一念',
+    lines: [
+      { en: 'A, B, C, D, E, F, G! Sing the letters, sing with me!', zh: 'A 到 G，一起唱字母歌！' },
+      { en: 'A is apple, B is bag, C is cat, D is dog!', zh: 'A 是苹果，B 是书包，C 是猫，D 是狗！' },
+      { en: 'H, I, J, K, L, M, N! Letter sounds are lots of fun!', zh: 'H 到 N，字母音真好玩！' },
+      { en: 'H is hat, I is ice cream, J is juice, K is kite!', zh: 'H 是帽子，I 是冰淇淋，J 是果汁，K 是风筝！' },
+      { en: 'O, P, Q, R, S, T! Clap your hands and count with me!', zh: 'O 到 T，拍拍手数一数！' },
+      { en: 'O is orange, P is panda, Q is queen, R is rabbit!', zh: 'O 是橙子，P 是熊猫，Q 是女王，R 是兔子！' },
+      { en: 'U, V, W, X, Y, Z! The alphabet is in my head!', zh: 'U 到 Z，字母都在我的小脑袋里！' },
+      { en: 'U umbrella, V van, W watermelon, X box, Y yellow, Z zoo!', zh: 'U 雨伞，V 小货车，W 西瓜，X 盒子，Y 黄色，Z 动物园！' }
+    ]
+  },
+  {
+    id: 'families',
+    title: '词族韵律歌',
+    subtitle: '相同韵脚的好朋友，读起来朗朗上口',
+    lines: [
+      { en: '-at, -at, cat, hat, bat, rat!', zh: '-at 家族：cat、hat、bat、rat！' },
+      { en: '-ap, -ap, map and cap!', zh: '-ap 家族：map 和 cap！' },
+      { en: '-en, -en, pen, hen, ten!', zh: '-en 家族：pen、hen、ten！' },
+      { en: '-ig, -ig, pig and dig!', zh: '-ig 家族：pig 和 dig！' },
+      { en: '-og, -og, dog and log!', zh: '-og 家族：dog 和 log！' },
+      { en: '-un, -un, sun, run, fun!', zh: '-un 家族：sun、run、fun！' },
+      { en: 'Listen, clap, and rhyme with me!', zh: '听一听，拍一拍，和我一起押韵吧！' }
+    ]
+  }
+];
+
+/* 低龄版语篇：每一句配一张大大的图（emoji 画面） */
+const PASSAGE_YOUNG_EMOJI = {
+  'letters-ag': ['🍎', '🎒', '🐱', '🐶', '🔤'],
+  'letters-hn': ['📚🎩', '🎩', '🍦🧃', '🪁🦁', '👩👃'],
+  'letters-ot': ['🔠', '🍊', '🐼', '👸🐰', '☀️🐯'],
+  'letters-uz': ['🎲', '☂️🚐', '🍉', '📦🟡🦓', '🔤'],
+  'phonics-a': ['🐱🎩', '🐱🎒🗺️', '🗺️🐀', '🐱🧢🪭', '🦇🐀'],
+  'phonics-e': ['🐔🥚', '🥚🥅', '🐔🖊️🛏️', '✈️', '🐔'],
+  'phonics-i': ['🧒🐷', '🐷💗', '📌🗑️', '🧒🐷⛏️', '🧒🐷🗑️'],
+  'phonics-o': ['🦊🐶🪵', '🦊📦🐶🧹', '🥵🍲🪵', '🦊📦', '🐶🧹🪵'],
+  'phonics-u': ['☀️', '🚌🐞', '🐞🥤🥜', '🐞🏃☀️', '🤗'],
+  colors: ['🖼️🌈', '🌈', '☀️🌤️', '🌿🌸', '🐶🌈'],
+  animals: ['🦁', '🐼🐵', '🐘', '🐦🌳🐟💧', '🐰🐼'],
+  fruits: ['🍽️🍎🍌', '🍎🍌', '👧🍓', '👨🍉', '🍇🍑'],
+  numbers: ['🌃', '⭐⭐⭐', '⭐⭐⭐⭐⭐⭐', '7️⃣8️⃣9️⃣🔟', '⭐🌙'],
+  body: ['👦', '👀👂', '👃👄', '✋✋', '🦶🦶'],
+  family: ['🖼️👨‍👩‍👧‍👦', '👨👩', '👴👵', '👧👦', '👶👨‍👩‍👧‍👦'],
+  school: ['🎒', '📖🖊️✏️', '📓', '📏🖍️', '🪑📖'],
+  food: ['🍽️', '🍚🍜', '🥚🍞', '🥛', '🍰🧃']
+};
+
+/* 每单元「我可以…」can-do 自评 */
+const CAN_DO_OPTIONS = [
+  { value: 'great', emoji: '😀', label: '我会啦', feedback: '😀 我会啦！真棒，下次读给爸爸妈妈听一听吧。' },
+  { value: 'good', emoji: '🙂', label: '快会了', feedback: '🙂 快会啦！再听一遍、再读一遍，就更熟练啦。' },
+  { value: 'try', emoji: '💪', label: '再练练', feedback: '💪 还要再练练！没关系，慢慢来，啵啵会一直陪着你。' }
+];
+
+/* 护眼休息提醒：累计 15 分钟提醒一次，之后每 20 分钟再提醒；只提醒、不扣星、不中断 */
+const EYE_CARE = { firstMin: 15, repeatMin: 20, snoozeMin: 5 };
+
+/* 家长亲子小任务：每周挑一个，轻松把英语带进生活 */
+const PARENT_TASKS = [
+  { emoji: '🍎', title: '餐桌小英语', text: '吃饭时指一指水果或餐具，说一个孩子学过的词，例如 apple、milk、water。' },
+  { emoji: '🧸', title: '玩具小剧场', text: '拿两个玩具演一演小对话，家长说一句、孩子接一句，说错也没关系。' },
+  { emoji: '🔤', title: '字母寻宝', text: '在家里或路边找一找今天描过的字母，找到一个就大声读一读它的字母音。' },
+  { emoji: '🌙', title: '睡前小语篇', text: '睡前一起读一篇小语篇，孩子指哪句就点哪句听，读完夸一夸孩子坚持的地方。' }
+];
